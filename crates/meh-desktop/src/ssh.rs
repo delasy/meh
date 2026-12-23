@@ -1,3 +1,5 @@
+pub mod hosts;
+
 use crate::{brings::Brings, carried::Carried, said, setup::Joining, without_window};
 use meh_client::link::Following;
 use meh_link::{

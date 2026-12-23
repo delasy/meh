@@ -217,6 +217,7 @@ impl Shell {
         self.setup = Some(Setup::new(step, "forge, or you@192.168.1.30", window, cx));
         self.setup_shown(window, cx);
         self.look_for_systems(cx);
+        self.look_for_servers(window, cx);
     }
 
     pub fn bring_back(&mut self, device: DeviceId, window: &mut Window, cx: &mut Context<Self>) {
@@ -237,6 +238,7 @@ impl Shell {
             let field = setup.field.clone();
             field.update(cx, |field, cx| field.set_value(host, window, cx));
         }
+        self.look_for_servers(window, cx);
         cx.notify();
     }
 
@@ -311,6 +313,7 @@ impl Shell {
         if needs_a_code {
             self.fresh_code(window, cx);
         }
+        self.look_for_servers(window, cx);
         cx.notify();
     }
 
@@ -923,8 +926,11 @@ impl Shell {
             let words = "It's in WSL, which only this PC can connect to. So the other computer becomes your gateway. Your settings can move there, and this PC keeps running threads.";
             content.push(notice(title, words, cx));
         }
+        content.push(ui::gets(
+            "Agents can do anything this user can, and don't ask first.",
+            cx,
+        ));
         let ready = !setup.field.read(cx).value().trim().is_empty() && !setup.waiting;
-        let input = ui::input(&setup.field).aria_label(SSH_NAME);
         let line = div()
             .flex()
             .items_center()
@@ -933,7 +939,7 @@ impl Shell {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(names::field(SSH_NAME, input)),
+                    .child(self.server_field(SSH_NAME, setup, cx)),
             )
             .child(self.next_button("Add", ready, cx));
         let name = div()
@@ -943,10 +949,6 @@ impl Shell {
             .child(ui::label(SSH_NAME, cx))
             .child(line);
         content.push(name.into_any_element());
-        content.push(ui::gets(
-            "Agents can do anything this user can, and don't ask first.",
-            cx,
-        ));
         content.extend(is_shut_in.then(|| self.render_here(cx)).flatten());
         let command = ui::button("command", "Use a command instead", Weight::Quiet, cx)
             .hangs_left()

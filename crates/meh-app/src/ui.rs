@@ -833,12 +833,17 @@ impl RenderOnce for Field {
 }
 
 pub fn field(name: &'static str, state: &Entity<InputState>, cx: &App) -> AnyElement {
+    let field = names::field(name, input(state).aria_label(name));
+    labelled(name, field, cx)
+}
+
+pub fn labelled(name: &'static str, field: Div, cx: &App) -> AnyElement {
     div()
         .flex()
         .flex_col()
         .gap(px(5.))
         .child(label(name, cx))
-        .child(names::field(name, input(state).aria_label(name)))
+        .child(field)
         .into_any_element()
 }
 

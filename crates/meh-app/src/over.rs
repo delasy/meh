@@ -8,7 +8,7 @@ use crate::{
     picker::{self, Picking},
     rows::needs_you,
     settings::{habitat::HabitatOf, themes},
-    setup::Setup,
+    setup::{Setup, servers::SERVER},
     shell::{At, Shell},
     skill_dialog::SkillDialog,
     ui::{self, Weight, sentence},
@@ -280,6 +280,7 @@ pub enum Kind {
     Channels,
     Themes,
     Skills,
+    Servers,
 }
 
 pub struct List {
@@ -873,6 +874,12 @@ impl Shell {
     }
 
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_offering_servers() {
+            if self.list_focus.is_focused(window) {
+                self.focus_setup(window, cx);
+            }
+            return self.close_servers(cx);
+        }
         self.leave_skills(cx);
         if self.over.is_some() {
             self.focus_main(window, cx);
@@ -925,6 +932,7 @@ impl Shell {
             Kind::Channels => self.channel_lines(cx),
             Kind::Themes => self.theme_lines(cx),
             Kind::Skills => self.skill_lines(cx),
+            Kind::Servers => self.server_lines(cx),
         }
     }
 
@@ -955,6 +963,12 @@ impl Shell {
         if self.is_enter_for_sending(cx) {
             self.over = None;
             return self.send(window, cx);
+        }
+        if self.is_offering_servers()
+            && matches!(&self.over, Some(Over::List(list)) if list.chosen == NOTHING)
+        {
+            self.close_servers(cx);
+            return self.setup_next(window, cx);
         }
         self.take_chosen(window, cx);
     }
@@ -1083,6 +1097,15 @@ impl Shell {
         let element = match self.over.as_ref()? {
             Over::List(list) => {
                 let lines = self.lines(cx);
+                if matches!(list.kind, Kind::Servers) {
+                    if lines.is_empty() {
+                        return None;
+                    }
+                    if self.spots.width_of(SERVER) == px(0.) {
+                        window.request_animation_frame();
+                        return None;
+                    }
+                }
                 let inside = self.render_inside(list, &lines, window, cx);
                 let list = self.render_list(list, &lines, window, cx);
                 div()
@@ -1164,6 +1187,18 @@ impl Shell {
                 let widest = self.spots.width_of("composer");
                 (px(520.).min(widest), px(292.).min(room).max(FEWEST_ROWS))
             }
+            Kind::Servers => {
+                let below = size.height - self.spots.menu_from_the_left(SERVER).y - AROUND_ROWS;
+                let most = if is_many(lines.len()) {
+                    FEW_ROWS
+                } else {
+                    px(420.)
+                };
+                (
+                    self.spots.width_of(SERVER),
+                    most.min(below).max(FEWEST_ROWS),
+                )
+            }
             Kind::Models => {
                 let says_whats_left = |line: &Line| line.then.is_some() && !line.right.is_empty();
                 let roomy = lines.iter().any(says_whats_left);
@@ -1231,6 +1266,9 @@ impl Shell {
             })
             .track_focus(&self.list_focus)
             .w(width.min(size.width - px(24.)))
+            .when(matches!(list.kind, Kind::Servers), |popup| {
+                popup.bg(look(cx).raise_2)
+            })
             .children(glance.map(|glance| {
                 div()
                     .when(!only_a_glance, |above| {
@@ -1265,7 +1303,9 @@ impl Shell {
                     Some(Over::List(list)) => list.inside.is_some(),
                     _ => false,
                 };
-                if !inside || !shell.spots.is_on("inside", event.position) {
+                let is_typing =
+                    shell.is_offering_servers() && shell.spots.is_on(SERVER, event.position);
+                if !is_typing && (!inside || !shell.spots.is_on("inside", event.position)) {
                     shell.dismiss(window, cx);
                 }
             }));
@@ -1278,6 +1318,11 @@ impl Shell {
                 .into_any_element(),
             Kind::Picker(its) => anchored()
                 .position(its.at - point(picker::WIDTH - ui::MENU, px(0.)))
+                .snap_to_window_with_margin(px(8.))
+                .child(box_)
+                .into_any_element(),
+            Kind::Servers => anchored()
+                .position(self.spots.menu_from_the_left(SERVER))
                 .snap_to_window_with_margin(px(8.))
                 .child(box_)
                 .into_any_element(),
@@ -1799,7 +1844,8 @@ impl Kind {
             | Self::Listeners
             | Self::Habitats(_)
             | Self::Channels
-            | Self::Skills => {
+            | Self::Skills
+            | Self::Servers => {
                 return None;
             }
         };

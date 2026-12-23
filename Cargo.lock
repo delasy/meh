@@ -5841,6 +5841,7 @@ version = "0.2.1"
 dependencies = [
  "axum",
  "futures-core",
+ "glob",
  "mdns-sd",
  "meh-client",
  "meh-link",

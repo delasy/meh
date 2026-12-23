@@ -674,6 +674,7 @@ impl Shell {
         if let Some(setup) = &mut self.setup {
             let step = setup.hub_changed(&self.hub, cx);
             self.setup_moved(step, window, cx);
+            self.close_servers_nobody_asks_for(cx);
         }
         self.follow_handoff(window, cx);
         self.follow_the_door(window, cx);
@@ -939,6 +940,9 @@ impl Shell {
             None => return self.point_main(window, cx),
             Some(Over::List(list)) if matches!(list.kind, Kind::Skills) => {
                 return self.point_main(window, cx);
+            }
+            Some(Over::List(list)) if matches!(list.kind, Kind::Servers) => {
+                return self.focus_setup(window, cx);
             }
             Some(Over::List(list)) => list.field.clone(),
             Some(Over::Dialog(dialog)) => dialog.field.clone(),

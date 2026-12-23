@@ -398,7 +398,7 @@ impl Shell {
         self.show_view(View::Failed(failed), window, cx);
     }
 
-    fn focus_setup(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn focus_setup(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(setup) = &self.setup {
             setup.field.update(cx, |field, cx| field.focus(window, cx));
         }

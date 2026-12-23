@@ -487,7 +487,8 @@ impl Shell {
             true => "Then paste the link it prints",
             false => name,
         };
-        content.push(field(name, &setup.field, cx));
+        let server = self.server_field(name, setup, cx);
+        content.push(ui::labelled(name, server, cx));
         if lacks_code {
             content.push(field("And the code that goes with it", &setup.second, cx));
         }
@@ -528,15 +529,17 @@ impl Shell {
                 if by_hand {
                     shell.open_installer(false, cx);
                 }
+                shell.look_for_servers(window, cx);
                 cx.notify();
             }));
         content.push(
-            foot.when(!typed.trim().is_empty(), |foot| {
-                foot.child(self.next_button(connect, true, cx))
-            })
-            .child(div().flex_1())
-            .child(other)
-            .into_any_element(),
+            foot.when(self.is_offering_servers(), |foot| foot.opacity(0.))
+                .when(!typed.trim().is_empty(), |foot| {
+                    foot.child(self.next_button(connect, true, cx))
+                })
+                .child(div().flex_1())
+                .child(other)
+                .into_any_element(),
         );
         content
     }

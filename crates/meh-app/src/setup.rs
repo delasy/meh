@@ -11,6 +11,7 @@ mod meet;
 mod new_project;
 mod profile;
 mod reach;
+pub mod servers;
 mod stage;
 mod welcome;
 
@@ -180,6 +181,7 @@ pub struct Setup {
     pub here: Option<Standing>,
     pub systems: Option<Vec<wsl::System>>,
     pub looking: Option<Looking>,
+    pub servers: Vec<String>,
     pub shares: Option<bool>,
     pub stage: Stage,
     pub field: Entity<InputState>,
@@ -223,8 +225,12 @@ fn new_field(
 pub fn listen(field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Shell>) {
     cx.subscribe_in(field, window, |shell, _, event, window, cx| match event {
         InputEvent::PressEnter { .. } => shell.setup_next(window, cx),
-        InputEvent::Change => shell.setup_typed(window, cx),
-        _ => {}
+        InputEvent::Change => {
+            shell.setup_typed(window, cx);
+            shell.offer_servers(window, cx);
+        }
+        InputEvent::Blur => shell.left_the_server(window, cx),
+        InputEvent::Focus => {}
     })
     .detach();
 }
@@ -283,6 +289,7 @@ impl Setup {
             here: None,
             systems: Some(vec![]),
             looking: None,
+            servers: vec![],
             shares: None,
             stage: Stage::Asking,
             field: new_field(placeholder, window, cx),
@@ -686,6 +693,7 @@ impl Shell {
     }
 
     pub fn close_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_servers(cx);
         self.end_handoff(cx);
         self.leave_bring(cx);
         self.setup = self
@@ -866,11 +874,13 @@ impl Shell {
         (setup.trouble, setup.picked) = (None, None);
         setup.step = Step::another(whose);
         setup.start_typing("atlas", window, cx);
+        self.look_for_servers(window, cx);
         self.keep_diagnostics_answer(cx);
         cx.notify();
     }
 
     pub fn back_to_the_start(&mut self, cx: &mut Context<Self>) {
+        self.close_servers(cx);
         if let Some(setup) = self.setup.as_mut().filter(|it| !it.stage.is_let_in()) {
             let first = match setup.is_someones_first() {
                 true => Step::Meet,

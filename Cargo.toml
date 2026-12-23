@@ -112,6 +112,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "matched-path", "query", "tokio"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 futures-core = "0.3"
+glob = "0.3"
 hyper = { version = "1", default-features = false, features = ["client", "http1", "http2", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "http1", "http2", "server-auto", "tokio"] }
 anyhow = "1"
