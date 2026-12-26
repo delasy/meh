@@ -1,0 +1,42 @@
+ios/UITests/LayoutTests.swift
+  s_479bbeefbc1792::t_9830d749fd73ba 92
+  s_479bbeefbc1792::t_390b17942f1a7f 27
+ios/Meh/TopBar.swift
+  s_479bbeefbc1792::t_b7edcb1f03709d 36-41
+  s_479bbeefbc1792::t_0e23f8c75dbc71 26,60,115
+ios/UITests/Phone.swift
+  s_479bbeefbc1792::t_d93b5279c0d0fe 269-270,350
+  s_479bbeefbc1792::t_ea142165eca6dd 266
+  s_479bbeefbc1792::t_aaf47b4825435b 267-268
+android/app/src/main/java/tools/meh/phone/Shell.kt
+  s_479bbeefbc1792::t_f120b7af295a45 30-36
+  s_479bbeefbc1792::t_57f5a2f0f68b1a 220
+  s_479bbeefbc1792::t_afb67939eaeffa 221-222
+ios/UITests/SkillsTests.swift
+  s_479bbeefbc1792::t_92933e99f2f124 31
+android/app/src/main/java/tools/meh/phone/SettingsScreen.kt
+  s_479bbeefbc1792::t_bf471ad2dd7497 105
+  s_479bbeefbc1792::t_82c7483947aa4b 92,124,132,213
+android/app/src/main/java/tools/meh/phone/ThreadScreen.kt
+  s_479bbeefbc1792::t_0876046ad8170a 152
+ios/Meh/SettingsScreen.swift
+  s_479bbeefbc1792::t_80828df3e25ecf 44
+ios/Meh/ThreadScreen.swift
+  s_479bbeefbc1792::t_58c500c4e014c3 40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c732f3a269c99032b585204bb427abd4b269cd5a",
+  "prompts": {},
+  "sessions": {
+    "s_479bbeefbc1792": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_479bbeefbc1792",
+        "model": "unknown"
+      },
+      "human_author": "Aaron Delasy <aaron@delasy.com>"
+    }
+  }
+}
