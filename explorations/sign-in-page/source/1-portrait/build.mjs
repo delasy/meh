@@ -1,0 +1,24 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const REPO = resolve(HERE, "../../../..");
+process.chdir(mkdtempSync(join(tmpdir(), "portrait-")));
+const [lids = "-.9", out = `${REPO}/explorations/sign-in-page/1-portrait.html`] = process.argv.slice(2);
+const read = (it) => readFileSync(it, "utf8");
+const html = read(`${HERE}page.html`);
+const text = (tag) => [...new Set(html.match(new RegExp(`<${tag}>(.*?)</${tag}>`, "s"))[1].replace(/<.*?>/g, ""))].join("");
+const font = (name, letters) => {
+  execFileSync("uv", ["tool", "run", "--quiet", "--from", "fonttools[woff]", "pyftsubset", `${REPO}/crates/meh-app/fonts/${name}.ttf`, `--text=${letters}`, "--layout-features=kern", "--flavor=woff2", "--no-hinting", `--output-file=${name}.woff2`], { stdio: "ignore" });
+  return readFileSync(`${name}.woff2`).toString("base64");
+};
+writeFileSync("entry.js", read(`${HERE}page.js`).replace("FACE", `${REPO}/web/site/src/face.js`).replace("LIDS", lids));
+execFileSync("npx", ["--yes", "esbuild@0.25.0", "entry.js", "--bundle", "--minify", "--format=iife", "--target=es2022", "--outfile=bundle.js", "--log-level=error"]);
+const simple = read(`${REPO}/brand/face.svg`).trim();
+const icon = encodeURIComponent(read(`${REPO}/web/site/public/favicon.svg`).trim()).replaceAll("%20", " ").replaceAll("%3D", "=").replaceAll("%2F", "/").replaceAll("%3A", ":").replaceAll("%22", "'");
+const parts = { BESLEY: font("Besley-ExtraBold", text("h1")), GEIST: font("Geist-Regular", text("p")), ICON: icon, SIMPLE: simple, SCRIPT: read("bundle.js").trim() };
+const page = html.replace(/BESLEY|GEIST|ICON|SIMPLE|SCRIPT/g, (it) => parts[it]);
+writeFileSync(out, page);
+console.log(page.length, Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, v.length])));

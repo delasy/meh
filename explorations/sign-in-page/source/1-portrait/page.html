@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>meh is done with this tab</title>
+<link rel="icon" href="data:image/svg+xml,ICON">
+<style>
+@font-face { font-family: Besley; font-weight: 800; src: url(data:font/woff2;base64,BESLEY) format("woff2"); }
+@font-face { font-family: Geist; font-weight: 400; src: url(data:font/woff2;base64,GEIST) format("woff2"); }
+body { --ground: #f0b341; --ink: #1b1c1e; --reach: 1.5; --crop: .84; --r: min(46svh, 28.75vw); --x: calc(100vw - var(--crop) * var(--r)); --y: 56svh; --h1: clamp(24px, min(3.8vw, 6.3svh), 84px); --p: clamp(15px, min(1.45vw, 2.6svh), 30px); }
+@media (prefers-color-scheme: dark) {
+  body { --ground: #161719; --ink: #eceae6; --reach: 1.02; --crop: .88; --r: min(54svh, 33.75vw); --y: 58svh; }
+}
+* { box-sizing: border-box; margin: 0; }
+body { height: 100svh; overflow: hidden; background: var(--ground); color: var(--ink); font: 400 var(--p)/1.5 Geist, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+.face { position: fixed; left: calc(var(--x) - var(--r)); top: calc(var(--y) - var(--r)); width: calc(2 * var(--r)); height: calc(2 * var(--r)); visibility: hidden; }
+.face svg { width: 100%; fill: var(--ink); }
+main { position: relative; display: grid; place-content: center end; height: 100%; width: calc(var(--x) - var(--reach) * var(--r)); padding: 0 clamp(16px, 3vw, 72px) 0 20px; }
+h1 { font: 800 var(--h1)/1.04 Besley, Georgia, serif; letter-spacing: -.03em; }
+h1 span, p span { display: block; white-space: nowrap; }
+p { margin-top: .9em; }
+@media (min-aspect-ratio: 1) and (max-width: 940px) {
+  p { width: min-content; min-width: 100%; text-wrap: balance; }
+  p span { display: inline; white-space: normal; }
+}
+@media (max-aspect-ratio: 1) {
+  body { --top: max(26px, 8svh); --h1: clamp(28px, min(10.4vw, 7svh), 96px); --p: clamp(16px, min(4.4vw, 2.6svh), 28px); --words: calc(var(--top) + 2.08 * var(--h1) + 3.9 * var(--p)); --r: min(var(--wide), (100svh - var(--words) - 3svh) / (.74 + var(--reach))); --wide: 56vw; --x: 50vw; --y: calc(100svh - .74 * var(--r)); }
+  main { place-content: start; width: auto; padding: var(--top) 28px 0; }
+}
+@media (max-aspect-ratio: 1) and (prefers-color-scheme: dark) { body { --wide: 72vw; } }
+</style>
+<noscript><style>.face { visibility: visible; }</style></noscript>
+<canvas aria-hidden="true"></canvas>
+<div class="face" aria-hidden="true">SIMPLE</div>
+<main>
+  <h1><span>That’s all</span> <span>meh needed.</span></h1>
+  <p><span>Go back to it, and close this tab.</span> <span>It won’t mind.</span></p>
+</main>
+<script>SCRIPT</script>
