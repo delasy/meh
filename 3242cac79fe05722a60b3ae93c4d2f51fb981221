@@ -1,0 +1,31 @@
+crates/meh-app/src/setup.rs
+  s_b2dadcd119de61::t_75eecfeff296ab 248-252,998,1006,1037-1044,1047,1057,1061-1068,1070,1079-1089,1108,1116,1118-1121
+crates/meh-app/src/setup/bring.rs
+  s_b2dadcd119de61::t_0efd186bc993b5 5,12,63-67,77-82
+crates/meh-app/src/setup/reach.rs
+  s_b2dadcd119de61::t_55d85a86cef42b 88-90
+crates/meh-client/src/asks.rs
+  s_b2dadcd119de61::t_0686925bc96395 124-128
+crates/meh-client/src/link.rs
+  s_b2dadcd119de61::t_79f440b374b2f7 1,27,345-372
+crates/meh-client/tests/outbox.rs
+  s_b2dadcd119de61::t_05ccae895d5804 7,45,1385-1428
+crates/meh-client/tests/outbox/atlas.rs
+  s_b2dadcd119de61::t_a6acc06c1de554 5,10,382-402
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3242cac79fe05722a60b3ae93c4d2f51fb981221",
+  "prompts": {},
+  "sessions": {
+    "s_b2dadcd119de61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_b2dadcd119de61",
+        "model": "unknown"
+      },
+      "human_author": "Aaron Delasy <aaron@delasy.com>"
+    }
+  }
+}

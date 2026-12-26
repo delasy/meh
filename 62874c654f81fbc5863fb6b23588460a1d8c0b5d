@@ -1,0 +1,52 @@
+crates/meh-client/tests/outbox.rs
+  s_b2dadcd119de61::t_846b4a6b1cfad9 1419-1426
+  s_b2dadcd119de61::t_05ccae895d5804 7,32,39,1385-1413,1416
+  s_b2dadcd119de61::t_d67c96bf5cbb40 1414-1415,1429
+  s_b2dadcd119de61::t_c47f82eb1a2a88 1417-1418
+  s_b2dadcd119de61::t_5df6661fd0f737 1427-1428
+  s_b2dadcd119de61::t_8767098cfc90cd 1430-1432
+  s_b2dadcd119de61::t_fa9bfdd8b16928 1433-1443
+crates/meh-app/src/setup.rs
+  s_b2dadcd119de61::t_d83b6daa78f4d6 36,1116-1127,1129,1142,1150
+  s_b2dadcd119de61::t_75eecfeff296ab 248-252,998,1037-1048,1050-1054,1058-1065,1067,1076-1087,1106-1115,1128
+  s_b2dadcd119de61::t_589bd172ba43fc 1130-1132
+  s_b2dadcd119de61::t_0c5eb249b68a82 1143-1144
+  s_b2dadcd119de61::t_d984d9eca942f2 1147-1149
+  s_b2dadcd119de61::t_d6aac47732a70d 1133-1137,1146
+crates/meh-client/tests/outbox/atlas.rs
+  s_b2dadcd119de61::t_8ea07fcce0f7f0 402
+  s_b2dadcd119de61::t_a6acc06c1de554 5,10,382-401
+crates/meh-client/src/asks.rs
+  s_b2dadcd119de61::t_0686925bc96395 124-128
+crates/meh-app/src/hub.rs
+  s_b2dadcd119de61::t_af01303a6525df 448
+crates/meh-app/src/setup/bring.rs
+  s_b2dadcd119de61::t_0efd186bc993b5 63-67,77-79
+  s_b2dadcd119de61::t_bdae9f14bdc2cd 12
+crates/meh-client/src/link.rs
+  s_b2dadcd119de61::t_bcd204009eefb1 363-364
+  s_b2dadcd119de61::t_7ac19b95942dc6 366-368,371,378
+  s_b2dadcd119de61::t_cd4a237375892d 369-370
+  s_b2dadcd119de61::t_79f440b374b2f7 1,345-362,365
+  s_b2dadcd119de61::t_aa864681afd68e 372-377
+  s_b2dadcd119de61::t_60d6b3b74b08b9 379-381
+  s_b2dadcd119de61::t_bdcfda2ab4e13f 382-383
+crates/meh-app/src/setup/reach.rs
+  s_b2dadcd119de61::t_55d85a86cef42b 88-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "62874c654f81fbc5863fb6b23588460a1d8c0b5d",
+  "prompts": {},
+  "sessions": {
+    "s_b2dadcd119de61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_b2dadcd119de61",
+        "model": "unknown"
+      },
+      "human_author": "Aaron Delasy <aaron@delasy.com>"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+crates/mehd/src/gateway.rs
+  s_6be70d0028f257::t_09d24c784d55ef 46,244
+crates/mehd/src/gateway/save.rs
+  s_6be70d0028f257::t_a4af814cd4d6ad 16,806
+crates/mehd/src/gateway/components/members/pairing.rs
+  s_6be70d0028f257::t_cd34e4123e3ca0 5,117
+crates/mehd/src/gateway/shared/access/tests.rs
+  s_6be70d0028f257::t_201ef1ca6f5610 193-202,204-206
+crates/mehd/src/gateway/shared/access.rs
+  s_6be70d0028f257::t_860f7e0ebf3a10 324-337,350-356,361
+  s_6be70d0028f257::t_3cf502eee30fd3 357-360
+  s_6be70d0028f257::t_3c0744da61ef5c 362-363
+crates/mehd/src/gateway/components/members.rs
+  s_6be70d0028f257::t_119449ceef856b 31
+crates/mehd/tests/all/gateway/guarded.rs
+  s_6be70d0028f257::t_f315d43c8e5e7e 175,182-202
+crates/mehd/src/gateway/components/members/tests/questions.rs
+  s_6be70d0028f257::t_50061b632e1b1d 1-2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5a6f733bb8b48cdc94692bbd5790a74ec8d9244",
+  "prompts": {},
+  "sessions": {
+    "s_6be70d0028f257": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_6be70d0028f257",
+        "model": "unknown"
+      },
+      "human_author": "Aaron Delasy <aaron@delasy.com>"
+    }
+  }
+}

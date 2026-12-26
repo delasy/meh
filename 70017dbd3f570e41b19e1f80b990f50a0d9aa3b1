@@ -1,0 +1,49 @@
+explorations/sign-in-page/0-today.html
+  s_c8ce0f90135e56::t_f4b79ea5249955 1
+explorations/sign-in-page/1-portrait.html
+  s_c8ce0f90135e56::t_a331ee4105473f 1-41
+explorations/sign-in-page/2-poster.html
+  s_c8ce0f90135e56::t_45aec3626a36ba 1-71
+explorations/sign-in-page/3-engraving.html
+  s_c8ce0f90135e56::t_3f17a8204d2bd9 1-52
+explorations/sign-in-page/4-this-tab.html
+  s_c8ce0f90135e56::t_37fd2b0da5547c 1-14
+explorations/sign-in-page/5-same-app.html
+  s_c8ce0f90135e56::t_3d4cf32b867a0d 1-61
+explorations/sign-in-page/index.html
+  s_c8ce0f90135e56::t_aba97ec1f25bd8 1-59
+explorations/sign-in-page/source/1-portrait/build.mjs
+  s_c8ce0f90135e56::t_0c17f676837ca4 1-24
+explorations/sign-in-page/source/1-portrait/page.html
+  s_c8ce0f90135e56::t_3131ada6015f28 1-41
+explorations/sign-in-page/source/1-portrait/page.js
+  s_c8ce0f90135e56::t_7d47867e4003e8 1-58
+explorations/sign-in-page/source/3-engraving/besley.b64
+  s_c8ce0f90135e56::t_27577bf8dbbcc1 1
+explorations/sign-in-page/source/3-engraving/build.mjs
+  s_c8ce0f90135e56::t_0b8de083acdf86 1-71
+explorations/sign-in-page/source/3-engraving/geist.b64
+  s_c8ce0f90135e56::t_11855ecdb6a279 1
+explorations/sign-in-page/source/3-engraving/page.css
+  s_c8ce0f90135e56::t_1b8b6e4e4f249d 1-29
+explorations/sign-in-page/source/3-engraving/scene.mjs
+  s_c8ce0f90135e56::t_51ffb8a3102a55 1-215
+explorations/sign-in-page/source/engrave.mjs
+  s_c8ce0f90135e56::t_8669694e06c367 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "70017dbd3f570e41b19e1f80b990f50a0d9aa3b1",
+  "prompts": {},
+  "sessions": {
+    "s_c8ce0f90135e56": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4429ee6b-6524-4584-89da-d2d420268d58",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Aaron Delasy <aaron@delasy.com>"
+    }
+  }
+}

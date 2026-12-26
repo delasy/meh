@@ -1,0 +1,31 @@
+android/app/src/main/java/tools/meh/phone/SettingsScreen.kt
+  s_479bbeefbc1792::t_53f2d902377d03 29-31,82,209-211,215
+android/app/src/main/java/tools/meh/phone/Shell.kt
+  s_479bbeefbc1792::t_afb67939eaeffa 213,263,288-289,295
+ios/Meh/SettingsScreen.swift
+  s_479bbeefbc1792::t_ce2b42e87056d1 18,45
+ios/Meh/Shell/ShowSidebar.swift
+  s_479bbeefbc1792::t_3b9a96b6f5f553 18-22
+ios/UITests/LayoutTests.swift
+  s_479bbeefbc1792::t_9830d749fd73ba 86,90-92,96,99-102
+ios/UITests/Phone.swift
+  s_479bbeefbc1792::t_d93b5279c0d0fe 269-276,353-354
+ios/UITests/TalkTests.swift
+  s_479bbeefbc1792::t_337340a6b6b57d 99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "09759f22a06382ae8742743b5a815963568a11f7",
+  "prompts": {},
+  "sessions": {
+    "s_479bbeefbc1792": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_479bbeefbc1792",
+        "model": "unknown"
+      },
+      "human_author": "Aaron Delasy <aaron@delasy.com>"
+    }
+  }
+}

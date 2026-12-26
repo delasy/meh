@@ -1,0 +1,19 @@
+explorations/sign-in-page/index.html
+  s_209457b53fdbea::t_c86bbc6466a682 1,16,26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7115f65e463992171eeebb71c76505fb2e39dfe5",
+  "prompts": {},
+  "sessions": {
+    "s_209457b53fdbea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_209457b53fdbea",
+        "model": "unknown"
+      },
+      "human_author": "Aaron Delasy <aaron@delasy.com>"
+    }
+  }
+}

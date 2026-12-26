@@ -1,0 +1,36 @@
+android/app/src/main/java/tools/meh/phone/Shell.kt
+  s_479bbeefbc1792::t_afb67939eaeffa 221-222
+  s_479bbeefbc1792::t_57f5a2f0f68b1a 220
+  s_479bbeefbc1792::t_f120b7af295a45 30-36,310
+ios/UITests/Phone.swift
+  s_479bbeefbc1792::t_d93b5279c0d0fe 269-270,348
+  s_479bbeefbc1792::t_ea142165eca6dd 266
+ios/UITests/LayoutTests.swift
+  s_479bbeefbc1792::t_9830d749fd73ba 91
+android/app/src/main/java/tools/meh/phone/NewThreadScreen.kt
+  s_479bbeefbc1792::t_55085eaf23763c 96
+android/app/src/main/java/tools/meh/phone/SettingsScreen.kt
+  s_479bbeefbc1792::t_bf471ad2dd7497 104
+android/app/src/main/java/tools/meh/phone/ThreadScreen.kt
+  s_479bbeefbc1792::t_0876046ad8170a 152
+ios/Meh/TopBar.swift
+  s_479bbeefbc1792::t_b7edcb1f03709d 35-40
+ios/UITests/SkillsTests.swift
+  s_479bbeefbc1792::t_92933e99f2f124 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "de423241c629564acb313101f123b88b99ac7f55",
+  "prompts": {},
+  "sessions": {
+    "s_479bbeefbc1792": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_479bbeefbc1792",
+        "model": "unknown"
+      },
+      "human_author": "Aaron Delasy <aaron@delasy.com>"
+    }
+  }
+}
