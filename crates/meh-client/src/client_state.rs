@@ -8,6 +8,7 @@ use crate::{
     answers::{self, Answer, Answers, Writing},
     artifact_store::ArtifactStore,
     compose::{self, Start},
+    devices,
     drafts::{self, Arrived, Back, Drafts, Of, Origin, Posted, Returned, Written, Wrote},
     image_cache::{ImageCache, Pictures},
     link::{Link, needs_a_newer_mehd},
@@ -21,6 +22,7 @@ use crate::{
     query::{self, LiveQuery, Queries, Query, Told},
     queue::{self, By, Queue, Waiting, Went, is_an_older_gateways},
     settings::Wanted,
+    sidebar::{self, Direction, DropAction, DropTarget, Group, Section, Showing},
     tabs::Key,
     thread_commands::ToThread,
     webview_inbound::WebviewCall,
@@ -29,19 +31,21 @@ use crate::{
 use fetched_threads::Beside;
 use meh_link::{
     api::{
-        ErrorCode, News, StartThread,
+        ErrorCode, News, OrderedSection, Scope, StartThread,
         exports::SetExport,
         notifications::{ClearNotifications, ReadNotifications, SeeNotifications},
         panel_unseen::MarkPanelSeen,
         permissions::DeclinePermission,
         read_with,
-        threads::{AnswerQuestion, GetThread, ReadThread, ThreadsFound},
+        thread_order::ReorderThread,
+        threads::{AnswerQuestion, GetThread, PinThread, ReadThread, ThreadsFound},
         todos,
         todos::PutOff,
         views::{BeingTried, NoteOpened},
     },
     client::ClientError,
     copy::sentence,
+    pairing::DeviceKind,
     placement::shown_to_live_in,
     shared::{PromptSource, State},
 };
@@ -446,13 +450,18 @@ impl ClientState {
         let is_told = match &change {
             Change::Settings(_) => by == By::Someone || !is_an_older_gateways(error),
             Change::Thread(ToThread::BeginEdit(_)) => ended != Ended::Taken,
+            Change::ReorderThread(_) => true,
             _ => was_there || shown.is_none(),
+        };
+        let can_work_again = match &change {
+            Change::ReorderThread(asked) => self.can_move_again(asked, error),
+            _ => true,
         };
         let problem = is_told.then(|| {
             Notice::Problem(Problem {
                 what: failed,
                 why: self.why(error),
-                again: Some(change.whatever_it_was()),
+                again: can_work_again.then(|| change.whatever_it_was()),
             })
         });
         let back = is_a_setting.then_some(Notice::SettingsAreBack);
@@ -580,8 +589,7 @@ impl ClientState {
 
     pub fn can_operate(&self) -> bool {
         self.this_app()
-            .and_then(|own| self.index.state.devices.get(&own))
-            .is_none_or(|device| device.may(meh_link::api::Scope::Operate))
+            .is_none_or(|own| devices::may(&self.index, own, DeviceKind::App, Scope::Operate))
     }
 
     fn notifications_change(&mut self, change: Change) {
@@ -617,6 +625,92 @@ impl ClientState {
         if opened.is_some_and(|opened| opened.first().is_none_or(|newest| newest != panel)) {
             let panel = panel.to_owned();
             self.notifications_change(Change::NoteOpened(NoteOpened { panel }));
+        }
+    }
+
+    pub fn can_reorder_threads(&self) -> bool {
+        self.can_operate() && self.index.thread_order.is_some()
+    }
+
+    pub fn can_drag(&self, row: &sidebar::Row) -> bool {
+        self.can_operate() && (row.space.is_none() || self.can_reorder_threads())
+    }
+
+    pub fn drop_targets(&self, sections: &[Section], thread: ThreadId) -> Vec<DropTarget> {
+        if !self.can_operate() {
+            return vec![];
+        }
+        sidebar::drop_targets(sections, thread, self.can_reorder_threads())
+    }
+
+    pub fn move_by_one(
+        &self,
+        showing: &Showing,
+        thread: ThreadId,
+        direction: Direction,
+    ) -> Option<ReorderThread> {
+        if !self.can_operate() {
+            return None;
+        }
+        sidebar::move_by_one(&self.index, showing, thread, direction)
+    }
+
+    pub fn reorder_thread(&mut self, thread: ThreadId, before: Option<ThreadId>) {
+        let listed = self.index.threads.get(&thread);
+        let pin = listed.is_some_and(|listed| OrderedSection::of(listed).is_none());
+        self.send_reorder(ReorderThread {
+            thread,
+            before,
+            pin,
+        });
+    }
+
+    pub fn drop_row(
+        &mut self,
+        showing: &Showing,
+        thread: ThreadId,
+        group: Group,
+        before: Option<ThreadId>,
+    ) {
+        let sections = sidebar::sections(&self.index, showing, now_ms());
+        let targets = self.drop_targets(&sections, thread);
+        let target = targets.into_iter().find(|target| target.group == group);
+        let Some(target) = target.filter(|target| target.changes_at(before)) else {
+            return;
+        };
+        match target.action {
+            DropAction::Move | DropAction::PinAt => self.reorder_thread(thread, before),
+            DropAction::Pin => {
+                let pinned = sidebar::rows_in(&self.index, showing, OrderedSection::Pinned);
+                match pinned.first() {
+                    Some(&first) => self.reorder_thread(thread, Some(first)),
+                    None => self.pin(thread, true),
+                }
+            }
+            DropAction::Unpin => self.pin(thread, false),
+        }
+    }
+
+    fn pin(&mut self, thread: ThreadId, pinned: bool) {
+        self.tell(PinThread { thread, pinned });
+    }
+
+    fn can_move_again(&self, asked: &ReorderThread, error: &ClientError) -> bool {
+        let is_certain = matches!(error, ClientError::Refused { code, .. } if code.is_certain());
+        !is_certain && asked.order_after(&self.index).is_ok()
+    }
+
+    fn send_reorder(&mut self, asked: ReorderThread) {
+        let is_new_pin = asked.is_pinned_by(&self.index);
+        let Some(order) = &self.index.thread_order else {
+            if is_new_pin {
+                self.pin(asked.thread, true);
+            }
+            return;
+        };
+        let is_there_already = asked.order_after(&self.index).as_ref() == Ok(order);
+        if self.link.is_some() && (is_new_pin || !is_there_already) {
+            self.waits(Change::ReorderThread(asked), By::Someone, None);
         }
     }
 
@@ -675,6 +769,7 @@ impl ClientState {
             Change::Thread(told) => self.tell(told),
             Change::ClearNotifications(its) => self.clear_notifications(its.ids),
             Change::NoteOpened(its) => self.note_opened(&its.panel),
+            Change::ReorderThread(asked) => self.send_reorder(asked),
             Change::DeclinePermission { asked, .. } => {
                 self.decline_permission(asked.permission);
             }
@@ -1742,13 +1837,10 @@ pub(crate) mod tests {
     };
     use base64::{Engine as _, prelude::BASE64_STANDARD};
     use meh_link::{
-        api::{
-            HeldAnswer, ScreenRef, There,
-            devices::GetLoad,
-            threads::{DeleteThread, PinThread},
-        },
+        api::{HeldAnswer, ScreenRef, There, ThreadOrder, devices::GetLoad, threads::DeleteThread},
         client::Paired,
         keys::DeviceKey,
+        shared::Device,
         tls::GatewayCertificate,
     };
     use meh_proto::{
@@ -1861,6 +1953,176 @@ pub(crate) mod tests {
     fn refused() -> Result<(), ClientError> {
         let (code, message) = (ErrorCode::Refused, "it can't be pinned".into());
         Err(ClientError::Refused { code, message })
+    }
+
+    #[tokio::test]
+    async fn an_older_gateway_only_pins_what_is_dropped_on_pinned() {
+        let mut bench = Bench::new();
+        let [one, two] = ["One", "Two"].map(|title| bench.thread(title, |s| s.pinned = true));
+        let recent = bench.thread("Recent", |_| {});
+        let (_, space) = bench.space("Launch");
+        let (mut board, _happened) = board(bench);
+        assert!(!board.can_reorder_threads());
+        board.reorder_thread(one, Some(two));
+        board.reorder_thread(space, None);
+        assert_eq!(board.queue.threads().count(), 0);
+        board.reorder_thread(recent, Some(one));
+        assert_eq!(board.queue.threads().collect::<Vec<_>>(), [recent]);
+        assert!(board.index.threads[&recent].summary.pinned);
+        assert_eq!(board.change_went(1, Ok(())), []);
+
+        let order = ThreadOrder::default();
+        board.hears(News::ThreadOrder { order });
+        assert!(board.can_reorder_threads());
+        board.reorder_thread(two, Some(one));
+        assert_eq!(board.queue.threads().count(), 0, "it's there already");
+        board.reorder_thread(one, Some(two));
+        assert_eq!(board.index.thread_order.as_ref().unwrap().pinned.len(), 3);
+        let notices = board.change_went(2, refused());
+        let [Notice::Problem(problem)] = &notices[..] else {
+            panic!("{notices:?}");
+        };
+        assert_eq!(problem.what, "Couldn't move “One”");
+        assert_eq!(problem.again, None, "it'd be refused again");
+        assert_eq!(board.index.thread_order, Some(ThreadOrder::default()));
+    }
+
+    #[tokio::test]
+    async fn a_dropped_row_moves_pins_or_unpins_as_its_section_takes_it() {
+        let mut bench = Bench::new();
+        let [_, recent] = ["Quiet", "Recent"].map(|title| bench.thread(title, |_| {}));
+        let [three, two, one] =
+            ["Three", "Two", "One"].map(|title| bench.thread(title, |s| s.pinned = true));
+        let (_, space) = bench.space("Launch");
+        let (mut board, _happened) = board(bench);
+        let order = ThreadOrder::default();
+        board.hears(News::ThreadOrder { order });
+        let mut showing = Showing::default();
+        let mut drops = |showing: &Showing, thread, group, before| {
+            let asked = board.queue.threads().count();
+            board.drop_row(showing, thread, group, before);
+            let pinned = sidebar::rows_in(&board.index, showing, OrderedSection::Pinned);
+            (pinned, board.queue.threads().count() - asked)
+        };
+        let nothing = (vec![one, two, three], 0);
+        assert_eq!(drops(&showing, one, Group::Pinned, Some(two)), nothing);
+        assert_eq!(drops(&showing, space, Group::Pinned, Some(two)), nothing);
+        assert_eq!(drops(&showing, recent, Group::Recent, None), nothing);
+        let (pinned, _) = drops(&showing, one, Group::Pinned, None);
+        assert_eq!(pinned, [two, three, one]);
+        let (pinned, _) = drops(&showing, recent, Group::Pinned, Some(three));
+        assert_eq!(pinned, [two, recent, three, one]);
+        let (pinned, _) = drops(&showing, two, Group::Recent, None);
+        assert_eq!(pinned, [recent, three, one]);
+        showing.folded_groups.insert(Group::Pinned);
+        let (pinned, _) = drops(&showing, two, Group::Pinned, None);
+        assert_eq!(pinned, [two, recent, three, one], "it's on top");
+    }
+
+    #[tokio::test]
+    async fn an_app_that_may_only_read_moves_and_pins_nothing() {
+        let mut bench = Bench::new();
+        let [_, one] = ["Two", "One"].map(|title| bench.thread(title, |s| s.pinned = true));
+        let recent = bench.thread("Recent", |_| {});
+        let (_, space) = bench.space("Launch");
+        bench.space("Beside it");
+        bench.index.thread_order = Some(ThreadOrder::default());
+        let (mut board, _happened) = board(bench);
+        let own = board.this_app().unwrap();
+        let key = DeviceKey::generate().public();
+        let its = Device::new("air".into(), DeviceKind::App, key);
+        let showing = Showing::default();
+        let mut may = |scopes: &[&str]| {
+            let may = Some(scopes.iter().map(|&scope| scope.to_owned()).collect());
+            let its = Device { may, ..its.clone() };
+            board
+                .index
+                .beneath(|index| index.state.devices.insert(own, its));
+            let sections = sidebar::sections(&board.index, &showing, now_ms());
+            let rows = sections.iter().flat_map(|section| &section.rows);
+            let is_movable = rows.map(|row| {
+                let targets = board.drop_targets(&sections, row.thread);
+                assert_eq!(targets.is_empty(), !board.can_drag(row), "{}", row.title);
+                board.can_drag(row)
+            });
+            let is_movable: BTreeSet<_> = is_movable.collect();
+            let moves = [one, space].map(|thread| {
+                let down = board.move_by_one(&showing, thread, Direction::Down);
+                down.is_some()
+            });
+            board.drop_row(&showing, recent, Group::Pinned, Some(one));
+            let is_pinned = board.index.threads[&recent].summary.pinned;
+            (is_movable, moves, is_pinned)
+        };
+        assert_eq!(may(&["read"]), ([false].into(), [false; 2], false));
+        assert_eq!(may(&["read", "operate"]), ([true].into(), [true; 2], true));
+    }
+
+    #[tokio::test]
+    async fn a_move_is_offered_again_only_while_it_can_still_work() {
+        let mut bench = Bench::new();
+        let [one, two] = ["One", "Two"].map(|title| bench.thread(title, |s| s.pinned = true));
+        let (mut board, _happened) = board(bench);
+        let order = ThreadOrder::default();
+        board.hears(News::ThreadOrder { order });
+        let failed = || {
+            let (code, message) = (ErrorCode::Failed, "it couldn't be saved".into());
+            Err(ClientError::Refused { code, message })
+        };
+        let again = |notices: Vec<Notice>| match &notices[..] {
+            [Notice::Problem(problem)] => problem.again.clone(),
+            notices => panic!("{notices:?}"),
+        };
+        let asked = Change::ReorderThread(ReorderThread {
+            thread: one,
+            before: Some(two),
+            pin: false,
+        });
+        board.reorder_thread(one, Some(two));
+        assert_eq!(again(board.change_went(1, failed())), Some(asked.clone()));
+        board.try_again(asked.clone());
+        assert_eq!(again(board.change_went(2, refused())), None);
+
+        for (number, gone) in [(3, one), (4, two)] {
+            let there = board.index.threads[&gone].clone();
+            board.try_again(asked.clone());
+            let (thread, mut listed) = (gone, Box::new(there.clone()));
+            listed.summary.pinned = false;
+            board.hears(News::Thread { thread, listed });
+            assert_eq!(again(board.change_went(number, failed())), None);
+            assert!(!board.index.threads[&gone].summary.pinned);
+            let listed = Box::new(there);
+            board.hears(News::Thread { thread, listed });
+        }
+    }
+
+    #[tokio::test]
+    async fn a_move_of_what_another_app_unpinned_never_pins_it() {
+        let mut bench = Bench::new();
+        let [one, two] = ["One", "Two"].map(|title| bench.thread(title, |s| s.pinned = true));
+        let (mut board, _happened) = board(bench);
+        let order = ThreadOrder::default();
+        board.hears(News::ThreadOrder { order });
+        board.reorder_thread(one, Some(two));
+        let is_pinned = |board: &ClientState| board.index.threads[&one].summary.pinned;
+        let mut listed = Box::new(board.index.threads[&one].clone());
+        listed.summary.pinned = false;
+        let thread = one;
+        board.hears(News::Thread { thread, listed });
+        assert!(!is_pinned(&board));
+        let notices = board.change_went(1, refused());
+        assert!(matches!(notices[..], [Notice::Problem(_)]), "{notices:?}");
+        let (thread, before, pin) = (one, Some(two), false);
+        board.try_again(Change::ReorderThread(ReorderThread {
+            thread,
+            before,
+            pin,
+        }));
+        assert!(!is_pinned(&board), "it's the same move again");
+        assert_eq!(board.change_went(2, Ok(())), []);
+
+        board.reorder_thread(one, Some(two));
+        assert!(is_pinned(&board), "someone dropped it on Pinned");
     }
 
     fn its_back(board: &mut ClientState) {

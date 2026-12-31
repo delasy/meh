@@ -28,7 +28,6 @@ const OVERVIEW_LABEL_MIN_PANE: f32 = 380.;
 const CONTROLS_WITH_PROMOTE: f32 = 62.;
 const CONTROLS_ONLY_ADD: f32 = 32.;
 const SLOT_WIDTH: f32 = 96.;
-const DIMMED_OPACITY: f32 = 0.45;
 
 struct SplitTabItem<'a> {
     idx: usize,
@@ -416,7 +415,7 @@ impl Shell {
                 el.text_color(look.quiet)
                     .hover(move |style| style.bg(hover_bg).text_color(look.text))
             })
-            .when(dimmed, |el| el.opacity(DIMMED_OPACITY))
+            .when(dimmed, |el| el.opacity(ui::DRAGGED_OPACITY))
             .tooltip(ui::tip(title.to_owned(), &self.holes))
             .child(
                 canvas(

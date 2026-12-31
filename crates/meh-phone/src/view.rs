@@ -289,6 +289,36 @@ fn marks(marks: sidebar::Marks) -> Value {
     json!({"do": does, "icon": icon, "words": marks.words()})
 }
 
+fn moves(board: &ClientState, showing: &sidebar::Showing, thread: ThreadId) -> Vec<Value> {
+    let directions = [
+        (sidebar::Direction::Up, "move_up", "Move up"),
+        (sidebar::Direction::Down, "move_down", "Move down"),
+    ];
+    let moves = directions
+        .into_iter()
+        .filter_map(|(direction, does, name)| {
+            board.move_by_one(showing, thread, direction)?;
+            Some(json!({"do": does, "name": name}))
+        });
+    moves.collect()
+}
+
+fn drop_targets(
+    board: &ClientState,
+    sections: &[sidebar::Section],
+    thread: ThreadId,
+) -> Vec<Value> {
+    let targets = board.drop_targets(sections, thread).into_iter();
+    let targets = targets.map(|target| {
+        json!({
+            "group": target.group.id(),
+            "has_places": target.action.has_places(),
+            "unchanged": target.unchanged,
+        })
+    });
+    targets.collect()
+}
+
 fn lines(index: &Index, all: Vec<Line>) -> Vec<Value> {
     let said = all.into_iter().map(|line| {
         let mut said = json!(line);
@@ -410,13 +440,18 @@ pub fn build(board: &ClientState, ctx: &Context<'_>) -> Value {
     })
     .collect();
     let unpinned_pages_unread = in_sidebar.unpinned_unread().map(unread_tone);
-    let sections: Vec<Value> = sidebar::sections(index, showing, now)
-        .into_iter()
+    let own_may = |scope: Scope| {
+        meh_client::devices::may(index, own, meh_link::pairing::DeviceKind::Phone, scope)
+    };
+    let can_operate = own_may(Scope::Operate);
+    let listed = sidebar::sections(index, showing, now);
+    let sections: Vec<Value> = listed
+        .iter()
         .map(|section| {
             let group = section.group.id();
             let rows: Vec<Value> = section
                 .rows
-                .into_iter()
+                .iter()
                 .map(|row| {
                     let of_space = row.space.as_ref().map(|its| space_icon_json(&its.icon));
                     let project_icon =
@@ -465,13 +500,15 @@ pub fn build(board: &ClientState, ctx: &Context<'_>) -> Value {
                         "for_you": row.state.is_for_you(),
                         "working": row.state == State::Working && synced && !disconnected,
                         "says": row.says,
-                        "aloud": thread_aloud(&row),
+                        "aloud": thread_aloud(row),
                         "project": row.project_name,
                         "project_id": id_across_versions(row.target),
                         "project_icon": project_icon,
                         "asks": row.asks,
                         "detail": row.detail,
                         "pr": row.pr,
+                        "moves": moves(board, showing, row.thread),
+                        "drop_targets": drop_targets(board, &listed, row.thread),
                         "space_id": space_id,
                         "artifacts": artifacts,
                         "total_artifacts": total_artifacts,
@@ -497,10 +534,6 @@ pub fn build(board: &ClientState, ctx: &Context<'_>) -> Value {
         listed.is_some_and(|listed| spaces::is_hidden(index, listed.target))
     };
     let can_open: BTreeSet<_> = index.state.once_for_each_key().map(|(id, _)| *id).collect();
-    let own_may = |scope: Scope| {
-        meh_client::devices::may(index, own, meh_link::pairing::DeviceKind::Phone, scope)
-    };
-    let can_operate = own_may(Scope::Operate);
     let can_create_space = can_operate && spaces::can_create(index);
     let threads: serde_json::Map<String, Value> = index
         .threads
@@ -712,6 +745,7 @@ pub fn build(board: &ClientState, ctx: &Context<'_>) -> Value {
         "page_groups": page_groups,
         "unpinned_pages_unread": unpinned_pages_unread,
         "sections": sections,
+        "can_reorder_threads": board.can_reorder_threads(),
         "waiting": sidebar::waiting(index),
         "last": last,
         "threads": threads,

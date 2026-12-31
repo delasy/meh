@@ -408,11 +408,7 @@ impl Shell {
                     ..Line::default()
                 };
                 match chip.opens {
-                    None => Line {
-                        then: Some(crate::overlays::then(|_, _, _| {})),
-                        off: true,
-                        ..line
-                    },
+                    None => line.disabled(),
                     Some(kind) => Line {
                         then: Some(crate::overlays::then(move |shell, window, cx| {
                             shell.open_picker(kind.clone(), window, cx)

@@ -34,6 +34,16 @@ pub enum Lane {
     Settings,
     Notifications,
     Panels,
+    ThreadOrder,
+}
+
+impl Lane {
+    fn thread(self) -> Option<ThreadId> {
+        match self {
+            Self::Thread(thread) => Some(thread),
+            Self::Settings | Self::Notifications | Self::Panels | Self::ThreadOrder => None,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -89,7 +99,7 @@ impl Waiting {
             ClientError::Refused {
                 code: ErrorCode::Offline | ErrorCode::TooSlow,
                 ..
-            } => self.change.lane() == Lane::Settings,
+            } => self.change.lanes().contains(&Lane::Settings),
             error => isnt_decided(error),
         }
     }
@@ -142,7 +152,7 @@ impl Queue {
         self.last += 1;
         waiting.number = self.last;
         let follows_another = self.all.iter().any(|its| {
-            its.change.lane() == waiting.change.lane() && its.change.is_like(&waiting.change)
+            its.change.lanes() == waiting.change.lanes() && its.change.is_like(&waiting.change)
         });
         if follows_another {
             waiting.change = waiting.change.whatever_it_was();
@@ -172,7 +182,7 @@ impl Queue {
 
     pub fn holds_up(&self, thread: ThreadId, at_ms: u64) -> bool {
         self.all.iter().any(|waiting| {
-            waiting.change.lane() == Lane::Thread(thread)
+            waiting.change.lanes().contains(&Lane::Thread(thread))
                 && waiting.at_ms < at_ms
                 && waiting.change.decides_about_messages()
         })
@@ -187,9 +197,12 @@ impl Queue {
         let mut before = BTreeSet::new();
         let mut going = vec![];
         for waiting in &mut self.all {
-            let (waits, lane) = (waiting.change.waits(), waiting.change.lane());
+            let (waits, lanes) = (waiting.change.waits(), waiting.change.lanes());
             waiting.has_waited |= !is_online;
-            let is_its_turn = !waits || before.insert(lane);
+            let is_its_turn = !waits || before.is_disjoint(&lanes);
+            if waits {
+                before.extend(&lanes);
+            }
             if !is_its_turn || waiting.is_going || waiting.is_resting {
                 continue;
             }
@@ -199,8 +212,9 @@ impl Queue {
             if !has_the_list && waiting.change.needs_extension_api().is_some() {
                 continue;
             }
-            if let (Lane::Thread(thread), true) = (lane, waiting.change.puts_away())
-                && waits_for_messages(thread, waiting.at_ms)
+            let mut threads = lanes.iter().filter_map(|lane| lane.thread());
+            if waiting.change.puts_away()
+                && threads.any(|thread| waits_for_messages(thread, waiting.at_ms))
             {
                 continue;
             }
@@ -227,7 +241,7 @@ impl Queue {
         let went = match answer {
             Ok(()) => Went::Done(self.all.remove(at)),
             Err(error) => {
-                if waiting.change.lane() == Lane::Settings {
+                if waiting.change.lanes().contains(&Lane::Settings) {
                     self.is_older |= is_an_older_gateways(&error);
                 }
                 if waiting.is_unsettled_by(&error) && waiting.may_go_again(&error) {
@@ -261,10 +275,8 @@ impl Queue {
     pub fn threads(&self) -> impl Iterator<Item = ThreadId> {
         self.all
             .iter()
-            .filter_map(|waiting| match waiting.change.lane() {
-                Lane::Thread(thread) => Some(thread),
-                Lane::Settings | Lane::Notifications | Lane::Panels => None,
-            })
+            .flat_map(|waiting| waiting.change.lanes())
+            .filter_map(Lane::thread)
     }
 
     pub fn forget_all(&mut self) {
@@ -293,6 +305,7 @@ pub fn send(change: Change, link: &Link) -> Asked<()> {
         Change::ClearNotifications(asked) => link.set(asked),
         Change::PutOff(asked) => link.set(asked),
         Change::NoteOpened(asked) => link.set(asked),
+        Change::ReorderThread(asked) => link.set(asked),
         Change::DeclinePermission { asked, .. } => link.set(asked),
     }
 }

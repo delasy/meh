@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const DROP: Duration = Duration::from_secs(2);
+const MOVE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Default)]
 pub struct RowTransitions(Rc<RefCell<Kept>>);
@@ -18,7 +18,13 @@ struct Kept {
     order: Vec<Name>,
     compared: bool,
     rows: HashMap<SharedString, Place>,
-    dropped: Option<(SharedString, f32, Instant)>,
+    mover: Option<Mover>,
+}
+
+struct Mover {
+    key: SharedString,
+    pointer: Option<f32>,
+    at: Instant,
 }
 
 #[derive(Clone, PartialEq)]
@@ -44,7 +50,7 @@ impl Default for Kept {
             order: vec![],
             compared: false,
             rows: HashMap::new(),
-            dropped: None,
+            mover: None,
         }
     }
 }
@@ -83,8 +89,16 @@ impl RowTransitions {
     }
 
     pub fn dropped(&self, key: impl Into<SharedString>, pointer: Point<Pixels>) {
-        let mut kept = self.0.borrow_mut();
-        kept.dropped = Some((key.into(), pointer.y.into(), Instant::now()));
+        self.moves(key.into(), Some(pointer.y.into()));
+    }
+
+    pub fn moved(&self, key: impl Into<SharedString>) {
+        self.moves(key.into(), None);
+    }
+
+    fn moves(&self, key: SharedString, pointer: Option<f32>) {
+        let at = Instant::now();
+        self.0.borrow_mut().mover = Some(Mover { key, pointer, at });
     }
 
     fn join(&self, key: &SharedString, label: bool, element: Div, cx: &App) -> AnyElement {
@@ -145,11 +159,9 @@ impl Kept {
         {
             (place.from, place.moved) = (was + left - y, Some(now));
         }
-        let lands = |dropped: &mut (SharedString, f32, Instant)| {
-            dropped.0 == *key && now.duration_since(dropped.2) < DROP
-        };
         if place.lifted == Some(now)
-            && let Some((_, pointer, _)) = self.dropped.take_if(lands)
+            && let Some(mover) = self.mover.take_if(|mover| mover.key == *key)
+            && let Some(pointer) = mover.pointer
         {
             (place.from, place.moved) = (pointer - middle - y, Some(now));
         }
@@ -168,7 +180,11 @@ impl Kept {
             .iter()
             .filter_map(|name| Some((*before.get(&name.key)?, name)))
             .collect();
-        for at in moved(&stayed) {
+        let now = self.now;
+        self.mover
+            .take_if(|mover| now.duration_since(mover.at) >= MOVE);
+        let mover = self.mover.as_ref().map(|mover| &mover.key);
+        for at in moved(&stayed, mover) {
             if let Some(place) = self.rows.get_mut(&stayed[at].1.key) {
                 place.lifted = Some(self.now);
             }
@@ -188,7 +204,7 @@ fn is_going(since: Option<Instant>, now: Instant, length: Duration) -> bool {
     since.is_some_and(|since| now.duration_since(since) < length)
 }
 
-fn moved(order: &[(usize, &Name)]) -> Vec<usize> {
+fn moved(order: &[(usize, &Name)], mover: Option<&SharedString>) -> Vec<usize> {
     if order.is_sorted_by_key(|(before, _)| *before) {
         return vec![];
     }
@@ -197,7 +213,11 @@ fn moved(order: &[(usize, &Name)]) -> Vec<usize> {
         let last = (0..at)
             .filter(|&other| order[other].0 < *before)
             .max_by_key(|&other| best[other].0);
-        let worth = if name.label { order.len() } else { 1 };
+        let worth = match name {
+            its if its.label => 2 * order.len(),
+            its if Some(&its.key) == mover => 1,
+            _ => 2,
+        };
         best.push((worth + last.map_or(0, |last| best[last].0), last));
     }
     let mut stays = HashSet::new();
@@ -314,6 +334,11 @@ mod tests {
             }
         }
 
+        fn moves(&mut self, key: &'static str, pointer: Option<f32>) {
+            let (key, at) = (key.into(), self.start);
+            self.kept.mover = Some(Mover { key, pointer, at });
+        }
+
         fn draw<const N: usize>(&mut self, ms: u64, rows: [&'static str; N]) -> [Drawn; N] {
             self.kept.next(self.start + Duration::from_millis(ms));
             for row in rows {
@@ -392,15 +417,27 @@ mod tests {
     }
 
     #[test]
+    fn of_two_that_swap_the_one_someone_moved_goes_over_the_other() {
+        for (mover, a_is_over) in [("a", true), ("b", false)] {
+            let mut list = List::new();
+            list.draw(0, ["a", "b"]);
+            list.moves(mover, None);
+            let swapped = list.draw(10, ["b", "a"]);
+            let its = [Some((10., !a_is_over)), Some((-10., a_is_over))];
+            assert_eq!(swapped, its, "{mover}");
+        }
+    }
+
+    #[test]
     fn a_dropped_row_comes_from_where_it_was_let_go() {
         let mut list = List::new();
         list.draw(0, ["a", "b", "c"]);
-        list.kept.dropped = Some(("c".into(), 9., list.start));
+        list.moves("c", Some(9.));
         let [c, ..] = list.draw(100, ["c", "a", "b"]);
         assert_eq!(c, Some((4., true)), "its middle was under the pointer");
 
         list.draw(400, ["c", "a", "b"]);
-        list.kept.dropped = Some(("b".into(), 9., list.start));
+        list.moves("b", Some(9.));
         let [b, ..] = list.draw(9000, ["b", "c", "a"]);
         assert_eq!(b, Some((20., true)), "that was long ago");
     }

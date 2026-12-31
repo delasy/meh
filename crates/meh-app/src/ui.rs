@@ -51,6 +51,7 @@ pub struct Spots(Rc<RefCell<HashMap<ElementId, Bounds<Pixels>>>>);
 
 pub const MENU: Pixels = px(236.);
 pub const CONTROL: Pixels = px(14.);
+pub const DRAGGED_OPACITY: f32 = 0.45;
 pub const MARK: Pixels = px(RING_SIZE);
 
 impl Spots {
@@ -74,7 +75,7 @@ impl Spots {
         .inset(-border)
     }
 
-    fn of(&self, id: impl Into<ElementId>) -> Bounds<Pixels> {
+    pub fn of(&self, id: impl Into<ElementId>) -> Bounds<Pixels> {
         self.0.borrow().get(&id.into()).copied().unwrap_or_default()
     }
 

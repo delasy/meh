@@ -108,6 +108,19 @@ impl Visit {
         views.next().expect("a view").clone()
     }
 
+    fn rows(&mut self, group: &str) -> Vec<Value> {
+        let view = self.view();
+        let mut sections = view["sections"].as_array().expect("sections").iter();
+        let section = sections.find(|section| section["group"] == group);
+        let rows = section.and_then(|section| section["rows"].as_array().cloned());
+        rows.unwrap_or_default()
+    }
+
+    fn threads(&mut self, group: &str) -> Vec<Value> {
+        let rows = self.rows(group).into_iter();
+        rows.map(|row| row["thread"].clone()).collect()
+    }
+
     fn space(&self, name: &str) -> ThreadId {
         let mut all = self.index.spaces.values();
         all.find(|its| its.name == name).expect("a space").thread_id
@@ -828,6 +841,147 @@ fn a_space_is_archived_and_restored_like_a_thread() {
     assert_eq!(info["space"]["has_begun"], true);
     its.ask(does("restore"));
     assert_eq!(titles(&mut its)[0], "Home");
+}
+
+fn told(thread: &Value, command: Value) -> Value {
+    json!({"ask": "tell", "thread": thread, "command": command})
+}
+
+fn dropped(thread: &Value, group: &str, before: Option<&Value>) -> Value {
+    let command = json!({"do": "drop", "group": group, "before": before});
+    told(thread, command)
+}
+
+#[test]
+fn a_row_moves_by_one_unless_the_gateway_is_older() {
+    let mut its = visit();
+    assert_eq!(its.view()["can_reorder_threads"], true);
+    let up = json!({"do": "move_up", "name": "Move up"});
+    let down = json!({"do": "move_down", "name": "Move down"});
+    let spaces = its.rows("spaces");
+    let [first, second, .., last] = &spaces[..] else {
+        panic!("too few Spaces: {spaces:?}");
+    };
+    assert_eq!(first["moves"], json!([down]));
+    assert_eq!(second["moves"], json!([up, down]));
+    assert_eq!(last["moves"], json!([up]));
+    assert_eq!(its.rows("recent")[0]["moves"], json!([]));
+
+    let before = its.threads("spaces");
+    let (first, second) = (&first["thread"], &second["thread"]);
+    its.ask(told(first, json!({"do": "move_down"})));
+    assert_eq!(
+        its.threads("spaces")[..2],
+        [second, first].map(Value::clone)
+    );
+    its.ask(told(first, json!({"do": "move_up"})));
+    assert_eq!(its.threads("spaces"), before);
+
+    its.index.thread_order = None;
+    its.told(its.index.clone());
+    assert_eq!(its.view()["can_reorder_threads"], false);
+    let spaces = its.rows("spaces");
+    assert!(spaces.iter().all(|row| row["moves"] == json!([])));
+}
+
+#[test]
+fn a_phone_that_may_only_read_is_offered_no_reordering() {
+    let mut its = visit();
+    assert_eq!(its.view()["can_reorder_threads"], true);
+    let own = its.bench.actor.own().expect("own device");
+    let mut index = (*its.bench.actor.board.index).clone();
+    let phone = index.state.devices.get_mut(&own).expect("the phone");
+    phone.kind = meh_link::pairing::DeviceKind::Phone;
+    phone.may = Some(["read".to_owned()].into());
+    its.told(index);
+    assert_eq!(its.view()["can_reorder_threads"], false);
+    let spaces = its.rows("spaces");
+    assert!(spaces.iter().all(|row| row["moves"] == json!([])));
+}
+
+#[test]
+fn a_row_says_where_it_can_be_dropped_and_is_dropped_there() {
+    let mut its = visit();
+    let older = its.threads("recent").remove(0);
+    let older: ThreadId = serde_json::from_value(older).expect("an id");
+    let listed = its.index.threads.get_mut(&older).expect("a thread");
+    (listed.status, listed.read_at_ms) = Default::default();
+    listed.summary.last_active_ms = 1;
+    its.told(its.index.clone());
+    let targets = |its: &mut Visit, group: &str, thread: &Value| {
+        let mut rows = its.rows(group).into_iter();
+        let row = rows.find(|row| row["thread"] == *thread);
+        row.expect("a row")["drop_targets"].clone()
+    };
+    let places = |group: &str, unchanged: Value| json!({"group": group, "has_places": true, "unchanged": unchanged});
+    let whole = |group: &str| json!({"group": group, "has_places": false, "unchanged": []});
+
+    let spaces = its.threads("spaces");
+    let [first, second, third, .., last] = &spaces[..] else {
+        panic!("too few Spaces: {spaces:?}");
+    };
+    let own = places("spaces", json!([first, second]));
+    assert_eq!(targets(&mut its, "spaces", first), json!([own]));
+    let own = places("spaces", json!([last, null]));
+    assert_eq!(targets(&mut its, "spaces", last), json!([own]));
+    its.ask(dropped(first, "spaces", Some(third)));
+    assert_eq!(
+        its.threads("spaces")[..3],
+        [second, first, third].map(Value::clone)
+    );
+    its.ask(dropped(first, "spaces", None));
+    let spaces = its.threads("spaces");
+    assert_eq!(spaces.last(), Some(first));
+    for group in ["pinned", "recent", "other", "from_a_newer_app"] {
+        its.ask(dropped(first, group, None));
+    }
+    assert_eq!(its.threads("spaces"), spaces);
+
+    for group in ["recent", "other"] {
+        let pinned = its.threads("pinned");
+        let thread = its.threads("recent").remove(0);
+        let on_pinned = places("pinned", json!([]));
+        assert_eq!(targets(&mut its, "recent", &thread), json!([on_pinned]));
+        its.ask(dropped(&thread, "pinned", None));
+        assert_eq!(its.threads("pinned").last(), Some(&thread));
+        let own = places("pinned", json!([thread, null]));
+        let all = json!([own, whole("recent"), whole("other")]);
+        assert_eq!(targets(&mut its, "pinned", &thread), all);
+        its.ask(dropped(&thread, group, None));
+        assert_eq!(its.threads("pinned"), pinned, "{group} unpins it");
+    }
+}
+
+#[test]
+fn moving_a_row_by_one_never_pins_what_was_unpinned_meanwhile() {
+    let mut its = visit();
+    let recent = its.threads("recent");
+    let [one, two] = &recent[..2] else {
+        panic!("too few threads: {recent:?}");
+    };
+    for thread in [one, two] {
+        its.ask(told(thread, json!({"do": "pin", "pinned": true})));
+    }
+    let pinned = its.rows("pinned");
+    let before = its.threads("pinned");
+    let [.., above, below] = &pinned[..] else {
+        panic!("too few pinned threads: {pinned:?}");
+    };
+    its.ask(told(&above["thread"], json!({"do": "move_down"})));
+    assert_ne!(its.threads("pinned"), before);
+    its.ask(told(&above["thread"], json!({"do": "move_up"})));
+    assert_eq!(its.threads("pinned"), before);
+
+    its.ask(told(
+        &below["thread"],
+        json!({"do": "pin", "pinned": false}),
+    ));
+    let left = its.threads("pinned");
+    assert!(!left.contains(&below["thread"]));
+    for action in ["move_up", "move_down"] {
+        its.ask(told(&below["thread"], json!({"do": action})));
+        assert_eq!(its.threads("pinned"), left, "{action} pinned it again");
+    }
 }
 
 impl Visit {

@@ -22,5 +22,6 @@ pub mod skills_found;
 pub mod space_clients;
 pub mod stream_guard;
 pub mod streams;
+pub mod thread_order;
 pub mod threads;
 pub mod update_event;

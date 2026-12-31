@@ -239,6 +239,7 @@ fn index_with_everything() -> Index {
     all["extension_catalogs"] = json!("X");
     all["state"]["extension_repositories"] = json!({"acme/tools": {}});
     all["panels_opened"] = json!(["terminal"]);
+    all["thread_order"] = json!({"pinned": [&thread], "spaces": [ThreadId::made_at(6)]});
     all["pages_unread"] = json!({"account:coverage": {"tone": "warn"}});
     all["permissions"] = json!({meh_proto::id::PermissionId::made_at(1).to_string(): {
         "thread": ThreadId::made_at(1), "state": "waiting", "scopes": ["admin"], "format": 1,
@@ -325,6 +326,7 @@ fn index_with_everything() -> Index {
             drawings,
             views,
             panels_opened,
+            thread_order,
             pages_unread,
             models,
             agent_sign_ins,

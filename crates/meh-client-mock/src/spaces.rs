@@ -6,7 +6,7 @@ use super::{
 use meh_client::link::Told;
 use meh_link::{
     api::{
-        Endpoint, ErrorCode, Index, News, SpaceSummary,
+        Endpoint, ErrorCode, Index, News, OrderedSection, SpaceSummary,
         spaces::{
             CreateSpace, DeleteSpace, DeleteSpaceFile, GetSpaceBrief, GetSpaceFiles,
             GetSpaceMemory, PutSpaceBrief, PutSpaceFile, PutSpaceMemory, SendToSpace, SentToSpace,
@@ -208,10 +208,16 @@ fn refused(code: ErrorCode, why: &str) -> ClientError {
 
 impl World {
     fn says_space(&mut self, space: SpaceId, summary: Option<SpaceSummary>) {
+        let now_in = summary.as_ref().map(|_| OrderedSection::Spaces);
+        let its = summary.as_ref().or(self.index.spaces.get(&space));
+        let thread = its.map(|its| its.thread_id);
         let summary = summary.map(Box::new);
         let news = News::Space { space, summary };
         self.index.apply(news.clone());
         self.broadcast(Told::News(news));
+        if let Some(thread) = thread {
+            self.update_section(thread, now_in);
+        }
     }
 
     fn space(&self, space: SpaceId) -> Result<SpaceSummary, ClientError> {

@@ -1,11 +1,13 @@
 use crate::{queue::Lane, settings::Wanted, thread_commands::ToThread};
 use meh_link::{
     api::{
-        DerivedStates, Index, Listed, News, SuggestionAct, archived_along, family,
+        DerivedStates, Index, Listed, News, SuggestionAct, ThreadCommand, ThreadOrder,
+        archived_along, family,
         members::Question,
         notifications::{ClearNotifications, Notifications, ReadNotifications, SeeNotifications},
         permissions::{DeclinePermission, PermissionRequest, PermissionState},
         read_with,
+        thread_order::ReorderThread,
         threads::{AsksAThread as _, PinThread},
         todos::{PutOff, Todo},
         views::{NoteOpened, Place},
@@ -34,6 +36,7 @@ pub enum Change {
     ClearNotifications(ClearNotifications),
     PutOff(PutOff),
     NoteOpened(NoteOpened),
+    ReorderThread(ReorderThread),
     DeclinePermission {
         thread: ThreadId,
         asked: DeclinePermission,
@@ -41,8 +44,8 @@ pub enum Change {
 }
 
 impl Change {
-    pub fn lane(&self) -> Lane {
-        match self {
+    pub fn lanes(&self) -> BTreeSet<Lane> {
+        let lane = match self {
             Self::Thread(told) => Lane::Thread(told.thread()),
             Self::Settings(_) => Lane::Settings,
             Self::SeeNotifications(_)
@@ -51,7 +54,13 @@ impl Change {
             | Self::PutOff(_) => Lane::Notifications,
             Self::NoteOpened(_) => Lane::Panels,
             Self::DeclinePermission { thread, .. } => Lane::Thread(*thread),
-        }
+            Self::ReorderThread(ReorderThread { thread, before, .. }) => {
+                let threads = before.iter().chain([thread]);
+                let threads = threads.map(|thread| Lane::Thread(*thread));
+                return threads.chain([Lane::ThreadOrder]).collect();
+            }
+        };
+        [lane].into()
     }
 
     pub fn waits(&self) -> bool {
@@ -62,6 +71,7 @@ impl Change {
             | Self::ClearNotifications(_)
             | Self::PutOff(_)
             | Self::NoteOpened(_)
+            | Self::ReorderThread(_)
             | Self::DeclinePermission { .. } => true,
             Self::SeeNotifications(_) => false,
         }
@@ -157,6 +167,7 @@ struct Real {
     notifications: Option<Notifications>,
     todos: Option<Vec<Todo>>,
     panels_opened: Option<Vec<String>>,
+    thread_order: Option<ThreadOrder>,
     permissions: Option<BTreeMap<PermissionId, PermissionRequest>>,
 }
 
@@ -266,6 +277,9 @@ impl Real {
         if let Some(opened) = self.panels_opened.take() {
             index.panels_opened = Some(opened);
         }
+        if let Some(order) = self.thread_order.take() {
+            index.thread_order = Some(order);
+        }
         if let Some(permissions) = self.permissions.take() {
             index.permissions = permissions;
         }
@@ -288,6 +302,7 @@ impl Real {
             }
             Change::PutOff(asked) => self.put_off(index, asked),
             Change::NoteOpened(asked) => self.note_opened(index, asked),
+            Change::ReorderThread(asked) => self.reorder(index, asked, at_ms),
             Change::DeclinePermission { asked, .. } => self.decline(index, asked.permission),
             Change::Thread(told) => self.tell(index, told, at_ms),
         }
@@ -498,6 +513,26 @@ impl Real {
         has_changed
     }
 
+    fn reorder(&mut self, index: &mut Index, asked: &ReorderThread, at_ms: u64) -> bool {
+        let is_new_pin = asked.is_pinned_by(index);
+        let (Some(before), Ok(order)) = (index.thread_order.clone(), asked.order_after(index))
+        else {
+            return false;
+        };
+        if is_new_pin {
+            self.happens(index, asked.thread, at_ms, |listed| {
+                let pin = ThreadCommand::Pin { pinned: true };
+                pin.changes(&listed.summary).into_iter().collect()
+            });
+        }
+        let has_changed = order != before;
+        if has_changed {
+            index.thread_order = Some(order);
+            self.thread_order.get_or_insert(before);
+        }
+        has_changed || is_new_pin
+    }
+
     fn see(&mut self, index: &mut Index, at_ms: u64) -> bool {
         let open = index.todos.iter().filter(|its| !its.is_put_off);
         let todo = open.map(|its| its.since_ms).max();
@@ -610,6 +645,10 @@ fn means(told: &ToThread, summary: &Summary) -> Option<EventKind> {
 
 impl Change {
     pub fn didnt_happen(&self, index: &Index) -> String {
+        let name = |thread: ThreadId| match index.threads.get(&thread) {
+            Some(listed) => format!("“{}”", listed.summary.title),
+            None => "that thread".to_owned(),
+        };
         let told = match self {
             Self::Thread(told) => told,
             Self::Settings(Wanted::RemoveExport(_)) => {
@@ -624,13 +663,10 @@ impl Change {
             }
             Self::PutOff(_) => return "Couldn't put that off".into(),
             Self::NoteOpened(_) => return "Couldn't remember which panels you open".into(),
+            Self::ReorderThread(asked) => return format!("Couldn't move {}", name(asked.thread)),
             Self::DeclinePermission { .. } => return "Couldn't say no to that".into(),
         };
-        let listed = index.threads.get(&told.thread());
-        let it = listed.map_or_else(
-            || "that thread".to_owned(),
-            |listed| format!("“{}”", listed.summary.title),
-        );
+        let it = name(told.thread());
         let did = match told {
             ToThread::ArchiveThread(_) => format!("archive {it}"),
             ToThread::RestoreThread(_) => format!("restore {it}"),
@@ -681,7 +717,7 @@ mod tests {
     use crate::sidebar::tests::Bench;
     use meh_link::api::notifications::{Happened, Notification};
     use meh_link::api::{
-        News, WorkerInfo,
+        News, OrderedSection, WorkerInfo,
         devices::{DeviceIs, DeviceState},
         flags::{Flag, FlagEntry, Icon},
         members::{RemoveDevice, SettleQuestion, SuspendDevice},
@@ -748,6 +784,64 @@ mod tests {
         assert_eq!(shown(&app), ["files", "terminal"]);
         assert!(app.shown.forget(number));
         assert_eq!(shown(&app), ["terminal"]);
+    }
+
+    #[test]
+    fn a_move_shows_at_once_and_goes_back_to_what_the_gateway_says_if_refused() {
+        let mut bench = Bench::new();
+        let [one, two] = ["One", "Two"].map(|title| bench.thread(title, |s| s.pinned = true));
+        let recent = bench.thread("Recent", |_| {});
+        let asks = |thread, before, pin| {
+            let before = Some(before);
+            Change::ReorderThread(ReorderThread {
+                thread,
+                before,
+                pin,
+            })
+        };
+        let moves = |thread, before| asks(thread, before, false);
+        let pins = |thread, before| asks(thread, before, true);
+        let pinned = |app: &App| app.shown.threads_in(OrderedSection::Pinned);
+        let mut app = App::new(bench);
+        assert_eq!(app.shown.add(moves(one, two), NOW), None, "it's older");
+        let orders = |app: &mut App, pinned: &[ThreadId]| {
+            let order = ThreadOrder {
+                pinned: pinned.to_vec(),
+                ..ThreadOrder::default()
+            };
+            app.shown
+                .beneath(|index| index.apply(News::ThreadOrder { order }));
+        };
+        orders(&mut app, &[]);
+        assert_eq!(app.shown.add(moves(two, one), NOW), None, "it's there");
+        assert_eq!(app.shown.add(moves(recent, two), NOW), None, "it isn't in");
+        let first = app.shown.add(moves(one, two), NOW).unwrap();
+        let second = app.shown.add(pins(recent, two), NOW).unwrap();
+        assert_eq!(pinned(&app), [one, recent, two]);
+        assert!(app.sees(recent).pinned);
+
+        assert!(app.shown.forget(second));
+        assert_eq!(pinned(&app), [one, two]);
+        assert!(!app.sees(recent).pinned);
+        assert!(app.shown.forget(first));
+        assert_eq!(pinned(&app), [two, one]);
+        assert_eq!(app.shown.thread_order, Some(ThreadOrder::default()));
+
+        let again = app.shown.add(pins(recent, one), NOW).unwrap();
+        orders(&mut app, &[one, two]);
+        assert_eq!(pinned(&app), [recent, one, two], "another app moved one");
+        orders(&mut app, &[recent, one, two]);
+        app.hears(recent, |s| s.pinned = true);
+        assert!(!app.shown.forget(again), "the gateway has it");
+        assert_eq!(pinned(&app), [recent, one, two]);
+        let what = pins(recent, one).didnt_happen(&app.shown);
+        assert_eq!(what, "Couldn't move “Recent”");
+
+        app.shown.add(moves(two, recent), NOW).unwrap();
+        assert_eq!(pinned(&app), [two, recent, one]);
+        app.hears(two, |s| s.pinned = false);
+        assert_eq!(pinned(&app), [recent, one], "another app unpinned it");
+        assert!(!app.sees(two).pinned);
     }
 
     #[test]

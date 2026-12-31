@@ -554,6 +554,7 @@ impl News {
             | Self::LastHere { .. }
             | Self::SlowMove { .. }
             | Self::PanelsOpened { .. }
+            | Self::ThreadOrder { .. }
             | Self::PagesUnread { .. }
             | Self::Moved { .. } => {}
         }
@@ -613,6 +614,7 @@ impl News {
             | Self::LastHere { .. }
             | Self::SlowMove { .. }
             | Self::PanelsOpened { .. }
+            | Self::ThreadOrder { .. }
             | Self::PagesUnread { .. }
             | Self::Moved { .. } => {}
         }

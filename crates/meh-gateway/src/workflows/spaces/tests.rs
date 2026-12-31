@@ -11,17 +11,19 @@ use crate::{
     Gateway, GatewayError, Keep, Result, While,
     components::spaces,
     shared::access::Caller,
-    test_harness::{self, Bench, Laptop, Worker, summary},
+    test_harness::{self, Bench, Laptop, Worker, at_once, summary},
     workflows::{
         for_agents::{self, AgentGateway},
         index_stream::get_index,
-        threads::{archive_thread, pin_thread, rename_thread, searches, suggest_title},
+        threads::{
+            archive_thread, pin_thread, rename_thread, reorder_thread, searches, suggest_title,
+        },
     },
 };
 use meh_link::{
     api::{
-        GatewayRequest, Index, Report, Scope, SpaceSummary, StartThread, ThreadCommand,
-        ThreadRequest, WorkerInfo, WorkerRequest,
+        GatewayRequest, Index, OrderedSection, Report, Scope, SpaceSummary, StartThread,
+        ThreadCommand, ThreadRequest, WorkerInfo, WorkerRequest,
         devices::GetIndex,
         gateway_rpc,
         members::{RemoveDevice, ReplaceDevice},
@@ -33,6 +35,7 @@ use meh_link::{
             SetSpaceIcon, SpaceChange, SpaceIconOverride, SpaceInputs, SpaceMemory,
             SpaceMemorySnapshot, UpdateSpace,
         },
+        thread_order::ReorderThread,
         threads::{ArchiveThread, PinThread, RenameThread, SearchThreads, SuggestTitle},
         worker_commands::{DeleteSpaceFolder, WorkerCommand},
         worker_rpc,
@@ -222,6 +225,24 @@ impl Office {
         soon(creating).await.unwrap().unwrap();
         office.says_hello(&office.near, &[office.space]);
         office
+    }
+
+    async fn makes_another(&mut self, number: u64) -> ThreadId {
+        self.space = SpaceId::made_at(number);
+        let creating = self.creates(self.asked());
+        let order = self.near.is_asked(makes_folder).await;
+        self.near.answers(&self.gateway, order, &());
+        soon(creating).await.unwrap().unwrap().thread_id
+    }
+
+    fn moves(&self, thread: ThreadId, before: Option<ThreadId>) -> Result<()> {
+        let pin = false;
+        let asked = ReorderThread {
+            thread,
+            before,
+            pin,
+        };
+        at_once(reorder_thread(self.gateway.clone(), self.someone(), asked))
     }
 
     async fn with_a_space_that_began() -> Self {
@@ -809,6 +830,95 @@ async fn a_deleted_space_stays_until_its_folder_is_gone() {
     let index = async || office.gateway.index();
     meh_testing::until(index, |index| index.spaces.is_empty()).await;
     assert!(office.bench.opened_again().index().spaces.is_empty());
+}
+
+#[tokio::test]
+async fn a_space_keeps_the_place_someone_gave_it_until_its_deleted() {
+    let mut office = Office::with_a_space_that_began().await;
+    let (was, first) = (office.space, office.is().thread_id);
+    let second = office.makes_another(2).await;
+    let (old, first_space) = (summary(office.profile), was);
+    let there = [(first, first_space.into(), old)];
+    let info = office.info(&[first_space, office.space]);
+    office
+        .near
+        .reports(&office.gateway, Office::hello(info, &there));
+    office.lists_space(|_| {});
+    let in_order = |index: &Index| index.threads_in(OrderedSection::Spaces);
+    assert_eq!(in_order(&office.gateway.index()), [first, second]);
+
+    let asked = ReorderThread {
+        thread: second,
+        before: Some(first),
+        pin: true,
+    };
+    let moved = reorder_thread(office.gateway.clone(), office.someone(), asked);
+    moved.await.unwrap();
+    let index = office.bench.opened_again().index();
+    assert_eq!(in_order(&index), [second, first]);
+    let order = index.thread_order.unwrap();
+    assert_eq!(order.pinned, [], "a space is never pinned");
+    assert!(office.near.wasnt_asked(told(second, |command| matches!(
+        command,
+        ThreadCommand::Pin { .. }
+    ))));
+
+    soon(office.deletes(false)).await.unwrap().unwrap();
+    office.works();
+    let order = office.near.is_asked(deletes_folder(office.space)).await;
+    office.near.answers(&office.gateway, order, &());
+    let index = async || office.gateway.index();
+    let index = meh_testing::until(index, |index| index.spaces.len() == 1).await;
+    assert_eq!(index.thread_order.unwrap().spaces, [first]);
+}
+
+#[tokio::test]
+async fn spaces_that_havent_begun_are_moved_and_keep_their_places() {
+    let mut office = Office::with_a_space().await;
+    let garden = office.is().thread_id;
+    let kitchen = office.makes_another(2).await;
+    let attic = office.makes_another(3).await;
+    let in_order = |index: &Index| index.threads_in(OrderedSection::Spaces);
+    let is_in_order = |office: &Office, order: &[ThreadId]| {
+        let index = office.gateway.index();
+        assert_eq!(in_order(&index), order);
+        assert_eq!(index.thread_order.unwrap().spaces, order);
+        let index = office.bench.opened_again().index();
+        assert_eq!(in_order(&index), order, "after a restart");
+    };
+    assert!(office.gateway.index().threads.is_empty());
+    assert_eq!(
+        in_order(&office.gateway.index()),
+        [garden, kitchen, attic],
+        "as they were made"
+    );
+    office.moves(garden, None).unwrap();
+    is_in_order(&office, &[kitchen, attic, garden]);
+    let audited = office.bench.audited();
+    let moved = format!("reordered thread {garden} \"Launch\"");
+    assert!(audited.contains(&moved), "{audited:?}");
+    office.moves(garden, Some(attic)).unwrap();
+    is_in_order(&office, &[kitchen, garden, attic]);
+    assert_eq!(
+        why(office.moves(garden, Some(ThreadId::made_at(9)))).0,
+        RpcErrorKind::Other
+    );
+
+    let cellar = office.makes_another(4).await;
+    is_in_order(&office, &[kitchen, garden, attic, cellar]);
+    office.says_hello(&office.near, &[office.space]);
+    office.lists_space(|_| {});
+    assert!(office.gateway.index().threads.contains_key(&cellar));
+    office.moves(cellar, Some(kitchen)).unwrap();
+    office.moves(attic, Some(garden)).unwrap();
+    is_in_order(&office, &[cellar, kitchen, attic, garden]);
+
+    let device = office.near.id;
+    office.gateway.set(RemoveDevice { device }).unwrap();
+    assert!(office.gateway.index().threads.is_empty());
+    is_in_order(&office, &[cellar, kitchen, attic, garden]);
+    soon(office.deletes(false)).await.unwrap().unwrap();
+    is_in_order(&office, &[kitchen, attic, garden]);
 }
 
 #[tokio::test]

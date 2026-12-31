@@ -33,7 +33,7 @@ final class Phone {
     private let began = Date.now
     private static var taken = 0
 
-    init(paired: Bool, look: String? = nil, mock: String? = nil, home: String? = nil, owner: String? = nil, types: Bool = true, says: String? = nil, sees first: String = "Jump to anything") {
+    init(paired: Bool, look: String? = nil, mock: String? = nil, home: String? = nil, owner: String? = nil, types: Bool = true, hasLargeText: Bool = false, says: String? = nil, sees first: String = "Jump to anything") {
         let said = ProcessInfo.processInfo.environment
         let invitations = said["MEH_INVITATIONS"].flatMap(URL.init(string:))
         invitation = invitations.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
@@ -44,6 +44,7 @@ final class Phone {
         drafts = home.appendingPathComponent("drafts")
         app.launchArguments = ["-MehHome", home.path]
         if types { app.launchArguments += ["-composes", "typing"] }
+        if hasLargeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityLarge.rawValue] }
         if let says { app.launchArguments += ["-MehSays", says] }
         if let owner { app.launchArguments += ["-MehOwner", owner] }
         if let look { app.launchArguments += ["-theme", "meh_\(look)"] }

@@ -87,10 +87,23 @@ struct SidebarRow: Codable, Identifiable, Hashable, Sendable {
     let asks: String?
     let detail: String
     let pr: PullRequests?
+    let moves: [ThreadMove]
+    let dropTargets: [DropTarget]
     let spaceId: String?
     let artifacts: [SidebarArtifact]?
     let totalArtifacts: Int?
     let artifactsExpanded: Bool?
+}
+
+struct ThreadMove: Codable, Hashable, Sendable {
+    let `do`: String
+    let name: String
+}
+
+struct DropTarget: Codable, Hashable, Sendable {
+    let group: String
+    let hasPlaces: Bool
+    let unchanged: [String?]
 }
 
 struct SidebarPage: Codable, Identifiable, Equatable, Sendable {
@@ -426,6 +439,7 @@ private struct ViewHeard: Codable {
     let pageGroups: [SidebarPageGroup]?
     let unpinnedPagesUnread: String?
     let sections: [SidebarSection]
+    let canReorderThreads: Bool
     let waiting: [String]
     let last: LastOpen?
     let threads: [String: ThreadInfo]
@@ -564,6 +578,7 @@ final class Gateway {
     var pageGroups: [SidebarPageGroup] = []
     var unpinnedPagesUnread: String?
     var sections: [SidebarSection] = []
+    var canReorderThreads = false
     var waiting: [String] = []
     var last: LastOpen?
     var threads: [String: ThreadInfo] = [:]
@@ -1401,6 +1416,7 @@ final class Gateway {
         cancelAllPending()
         replyTo = [:]
         sections = []
+        canReorderThreads = false
         threads = [:]
         canOperate = true
         canCreateSpace = false
@@ -1454,6 +1470,7 @@ final class Gateway {
         pageGroups = view.pageGroups ?? []
         unpinnedPagesUnread = view.unpinnedPagesUnread
         sections = view.sections
+        canReorderThreads = view.canReorderThreads
         waiting = view.waiting
         last = view.last
         threads = view.threads

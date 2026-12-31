@@ -20,7 +20,7 @@ use crate::{
     ui_inspector::{self, Named as _},
 };
 use confirmation::Confirmation;
-use gpui_kit::base::ElementExt as _;
+use gpui_kit::base::{A11yDisabledExt as _, ElementExt as _};
 use gpui_kit::component::{
     FocusTrapElement as _,
     scroll::{Scrollbar, ScrollbarMode},
@@ -207,6 +207,7 @@ pub struct Line {
     pub place: Option<Place>,
     pub button: Option<&'static str>,
     pub off: bool,
+    pub is_disabled: bool,
     pub danger: bool,
     pub on: bool,
     pub ticks: Option<bool>,
@@ -237,6 +238,15 @@ impl Line {
     pub fn by_key(self, key: char) -> Self {
         Self {
             key: Some(key),
+            ..self
+        }
+    }
+
+    pub fn disabled(self) -> Self {
+        Self {
+            off: true,
+            is_disabled: true,
+            then: None,
             ..self
         }
     }
@@ -316,7 +326,7 @@ impl Line {
     }
 
     fn can_be_chosen(&self) -> bool {
-        self.then.is_some() || !self.inside.is_empty()
+        self.then.is_some() || !self.inside.is_empty() || self.is_disabled
     }
 }
 
@@ -378,6 +388,7 @@ enum Level {
 
 pub const NOTHING: usize = usize::MAX;
 const LIKELY: usize = 5;
+const AROUND_MENU: Pixels = px(30.);
 const FEW_ROWS: Pixels = px(165.);
 const AROUND_ROWS: Pixels = px(20.);
 const FEWEST_ROWS: Pixels = px(45.);
@@ -1435,7 +1446,10 @@ impl Shell {
         let has_preview =
             matches!(list.kind, Kind::Jump) && quick_open::has_room_beside(size.width);
         let (width, most) = match list.kind {
-            Kind::Menu { .. } => (ui::MENU + room_for_marks(lines), px(420.)),
+            Kind::Menu { of, .. } => {
+                let most = if of.is_some() { px(420.) } else { px(680.) };
+                (ui::MENU + room_for_marks(lines), most)
+            }
             Kind::Picker(_) => (picker::WIDTH, px(420.)),
             Kind::Jump if has_preview => (px(760.), quick_open::ALL_BEFORE_YOU_TYPE),
             Kind::Jump => (px(560.), quick_open::ALL_BEFORE_YOU_TYPE),
@@ -1489,6 +1503,7 @@ impl Shell {
         let room = match list.kind {
             Kind::Keys => size.height * 0.8,
             Kind::Jump => size.height - AROUND_SEARCH,
+            Kind::Menu { .. } => size.height - AROUND_MENU,
             _ => size.height * 0.65,
         };
         let glance = match list.kind {
@@ -1915,13 +1930,12 @@ impl Shell {
         } else {
             line.key.map(|key| {
                 let hint = div().text_size(px(12.)).text_color(look.beside(chosen));
-                let shown = key.to_ascii_uppercase().to_string();
-                hint.child(shown).into_any_element()
+                hint.child(keys::menu_key_label(key)).into_any_element()
             })
         };
         let has_room = shape != Shape::BesidePreview || line.age.is_empty();
         let has_right = has_room && !line.right.is_empty();
-        let run = line.then.clone();
+        let (run, opens) = (line.then.clone(), !line.inside.is_empty());
         let id = match level {
             Level::List => ("line", at),
             Level::Inside => ("line-inside", at),
@@ -1993,7 +2007,7 @@ impl Shell {
                     .flex_none()
                     .items_center()
                     .justify_center()
-                    .w(px(14.))
+                    .min_w(px(14.))
                     .when(two, |tail| tail.h(px(18.)))
                     .child(tail)
             }))
@@ -2032,8 +2046,10 @@ impl Shell {
             )
             .on_click(cx.listener(move |shell, _, window, cx| match &run {
                 Some(run) => shell.take(run, window, cx),
-                None => shell.open_inside(at, None, cx),
+                None if opens => shell.open_inside(at, None, cx),
+                None => {}
             }))
+            .a11y_disabled(line.is_disabled)
             .into_any_element()
     }
 

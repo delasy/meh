@@ -48,7 +48,6 @@ const MORE_BUTTON_WIDTH: f32 = 76.;
 const DRAG_RESERVE: f32 = 48.;
 const CHAR_WIDTH: f32 = 7.4;
 const SLOT_WIDTH: f32 = 112.;
-const DIMMED_OPACITY: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Layout {
@@ -1620,7 +1619,7 @@ impl Shell {
         .named(title)
         .occlude()
         .when(group_gap, |el| el.ml(px(6.)))
-        .when(dimmed, |el| el.opacity(DIMMED_OPACITY))
+        .when(dimmed, |el| el.opacity(ui::DRAGGED_OPACITY))
         .child(
             canvas(
                 move |bounds, _, _| {
@@ -1738,7 +1737,7 @@ impl Shell {
         .role(Role::Button)
         .named(title)
         .occlude()
-        .when(dimmed, |el| el.opacity(DIMMED_OPACITY))
+        .when(dimmed, |el| el.opacity(ui::DRAGGED_OPACITY))
         .child(
             canvas(
                 move |bounds, _, _| {

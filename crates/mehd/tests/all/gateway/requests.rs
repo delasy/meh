@@ -4,6 +4,7 @@ use meh_link::{
     api::{
         Endpoint as _, Problem, Scope,
         members::Leave,
+        thread_order::ReorderThread,
         threads::{ChooseModel, PinThread, RenameThread, SuggestTitle, SuggestedTitle},
         usage::{GetThreadUsage, GetUsage, Periods, UsageKept},
     },
@@ -120,6 +121,33 @@ async fn what_an_app_changes_about_a_thread_and_its_usage_come_back() {
         panic!("{refused}");
     };
     assert_eq!(code, ErrorCode::NoThread);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_moved_among_pinned_ones_is_pinned_on_its_device_too() {
+    let remote = remote().await;
+    remote.ready().await;
+    remote.net.works();
+    let (thread, below) = (remote.start("one").await, remote.start("two").await);
+    let pinned = true;
+    let pins = PinThread {
+        thread: below,
+        pinned,
+    };
+    remote.app.ask(pins).await.unwrap();
+    let before = Some(below);
+    let moves = ReorderThread {
+        thread,
+        before,
+        pin: true,
+    };
+    remote.app.ask(moves).await.unwrap();
+    let index = remote.net.gateway.index();
+    assert!(index.threads[&thread].summary.pinned);
+    assert_eq!(index.thread_order.unwrap().pinned, [thread, below]);
+    let worker = remote.local_device.worker();
+    let summary = async || worker.summary(thread).unwrap();
+    meh_testing::until(summary, |its| its.pinned).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

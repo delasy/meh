@@ -12,6 +12,7 @@ use crate::{CloseAll, Dictate, Hide, HideOthers, Minimize, MinimizeAll, ShowEmoj
 #[cfg(not(target_os = "macos"))]
 use gpui_kit::component::input;
 use gpui_kit::*;
+use meh_client::sidebar::Direction;
 
 pub struct Shortcut {
     pub name: &'static str,
@@ -23,6 +24,8 @@ const IS_MAC: bool = cfg!(target_os = "macos");
 const FULL_SCREEN: &str = if IS_MAC { "ctrl-cmd-f" } else { "f11" };
 pub const NEW_LINE: &str = if IS_MAC { "cmd-enter" } else { "ctrl-enter" };
 const PICKS: &str = "123456789abcdefghijklmnopqrstuvwxyz";
+const MOVE_ROW_KEYS: [(&str, Direction); 2] =
+    [("alt-up", Direction::Up), ("alt-down", Direction::Down)];
 
 macro_rules! pressed {
     (main $key:literal) => {
@@ -178,6 +181,9 @@ macro_rules! shortcuts {
             for (at, key) in PICKS.char_indices() {
                 all.push(KeyBinding::new(&PICKS[at..=at], Pick(key), Some("Menu")));
             }
+            for (keys, direction) in MOVE_ROW_KEYS {
+                all.push(KeyBinding::new(keys, Pick(menu_key_to_move(direction)), Some("Menu")));
+            }
             all
         }
     };
@@ -264,6 +270,30 @@ pub fn pressed_outside(pressed: &Keystroke) -> Option<Box<dyn Action>> {
     shortcut(pressed).filter(|_| pressed.modifiers.control || pressed.key == FULL_SCREEN)
 }
 
+pub fn move_direction(pressed: &Keystroke) -> Option<Direction> {
+    if pressed.modifiers != Modifiers::alt() {
+        return None;
+    }
+    match pressed.key.as_str() {
+        "up" => Some(Direction::Up),
+        "down" => Some(Direction::Down),
+        _ => None,
+    }
+}
+
+pub fn menu_key_to_move(direction: Direction) -> char {
+    match direction {
+        Direction::Up => '↑',
+        Direction::Down => '↓',
+    }
+}
+
+pub fn menu_key_label(key: char) -> String {
+    let mut moves = MOVE_ROW_KEYS.into_iter();
+    let moves = moves.find(|(_, direction)| menu_key_to_move(*direction) == key);
+    moves.map_or_else(|| key.to_uppercase().to_string(), |(keys, _)| shown(keys))
+}
+
 pub fn shown(keys: &str) -> String {
     let last = keys[..keys.len() - 1].rfind('-').map_or(0, |at| at + 1);
     let (held, key) = keys.split_at(last);
@@ -274,6 +304,9 @@ pub fn shown(keys: &str) -> String {
             ("cmd", _) => "⌘".to_owned(),
             ("ctrl", true) => "⌃".to_owned(),
             ("shift", true) => "⇧".to_owned(),
+            ("alt", true) => "⌥".to_owned(),
+            ("up", _) => "↑".to_owned(),
+            ("down", _) => "↓".to_owned(),
             ("escape", _) => "Esc".to_owned(),
             (key, _) => key[..1].to_uppercase() + &key[1..],
         });
@@ -635,5 +668,32 @@ mod tests {
         assert_eq!(shown("escape"), "Esc");
         assert_eq!(shown("ctrl--"), if IS_MAC { "⌃-" } else { "Ctrl+-" });
         assert_eq!(shown("ctrl-+"), if IS_MAC { "⌃+" } else { "Ctrl++" });
+        assert_eq!(menu_key_label('r'), "R");
+        for (direction, arrow) in [(Direction::Up, "↑"), (Direction::Down, "↓")] {
+            let held = if IS_MAC { "⌥" } else { "Alt+" };
+            let written = format!("{held}{arrow}");
+            assert_eq!(menu_key_label(menu_key_to_move(direction)), written);
+        }
+    }
+
+    #[test]
+    fn a_row_and_its_menu_move_it_by_the_same_keys() {
+        let mut keymap = Keymap::default();
+        keymap.add_bindings(bindings());
+        let menu = ["Shell", "List Menu"].map(|name| KeyContext::parse(name).unwrap());
+        for (keys, direction) in MOVE_ROW_KEYS {
+            let pressed = Keystroke::parse(keys).unwrap();
+            assert_eq!(move_direction(&pressed), Some(direction));
+            let (found, _) = keymap.bindings_for_input(&[pressed], &menu);
+            let picks = Pick(menu_key_to_move(direction));
+            assert!(found[0].action().partial_eq(&picks), "{keys}");
+        }
+        for other in ["up", "down", "ctrl-up", "alt-shift-down", "alt-left"] {
+            assert_eq!(
+                move_direction(&Keystroke::parse(other).unwrap()),
+                None,
+                "{other}"
+            );
+        }
     }
 }

@@ -6,10 +6,11 @@ use crate::{
         db::{Stored, id, json, parse, text},
         stored_values::{ValueKind, load_all, set},
     },
+    shared::thread_order,
 };
 use meh_daemon_common::icon_drawing::Drawn;
 use meh_link::{
-    api::{News, SpaceSummary, Spaces},
+    api::{News, OrderedSection, SpaceSummary, Spaces},
     pairing::Bytes,
     rpc::RpcError,
 };
@@ -134,7 +135,7 @@ pub fn put(step: &mut Step, space: SpaceId, its: &SpaceSummary) -> Result<()> {
         .map_err(StoreError::from)?;
     let summary = Some(Box::new(its.clone()));
     step.show(News::Space { space, summary });
-    Ok(())
+    thread_order::update_section(step, its.thread_id, Some(OrderedSection::Spaces))
 }
 
 pub fn set_icon(step: &mut Step, space: SpaceId, drawn: Option<Drawn>) -> Result<()> {
@@ -232,12 +233,13 @@ pub fn finish_deletion(step: &mut Step, space: SpaceId) -> Result<()> {
     step.change(move |state: &mut State| {
         state.memory_seq.remove(&space);
     });
-    if !step.index().spaces.contains_key(&space) {
+    let Some(its) = step.index().spaces.get(&space) else {
         return Ok(());
-    }
+    };
+    let thread = its.thread_id;
     step.show(News::Space {
         space,
         summary: None,
     });
-    Ok(())
+    thread_order::remove(step, thread)
 }

@@ -1,3 +1,7 @@
+mod drop_targets;
+pub(crate) use drop_targets::drop_targets;
+pub use drop_targets::{DropAction, DropTarget};
+
 use crate::{
     formatting,
     project_icon::{self, ProjectIcon},
@@ -8,7 +12,7 @@ use crate::{
     system::{System, device_icon},
 };
 use meh_link::{
-    api::{Index, Listed, ancestors, archived_along},
+    api::{Index, Listed, OrderedSection, ancestors, archived_along, thread_order::ReorderThread},
     shared::SourceHash,
 };
 use meh_proto::{
@@ -55,6 +59,14 @@ impl Group {
             Self::Pinned => "Pinned",
             Self::Recent => "Recent",
             Self::Other => "Older",
+        }
+    }
+
+    pub fn ordered(self) -> Option<OrderedSection> {
+        match self {
+            Self::Spaces => Some(OrderedSection::Spaces),
+            Self::Pinned => Some(OrderedSection::Pinned),
+            Self::Recent | Self::Other => None,
         }
     }
 }
@@ -337,13 +349,16 @@ pub fn sections(index: &Index, showing: &Showing, now: u64) -> Vec<Section> {
     for (&top, below) in families.iter().rev() {
         let listed = &index.threads[&top];
         let row = family_row(index, showing, top, below, &icons, now);
-        if let Some(space) = listed.target.space() {
-            spaces.push((space, row));
-            continue;
-        }
-        if listed.summary.pinned {
-            pinned.push(row);
-            continue;
+        match OrderedSection::of(listed) {
+            Some(OrderedSection::Spaces) => {
+                spaces.push(row);
+                continue;
+            }
+            Some(OrderedSection::Pinned) => {
+                pinned.push(row);
+                continue;
+            }
+            None => {}
         }
         let stays_visible = row.state.is_for_you()
             || matches!(row.state, State::Working | State::Later)
@@ -359,15 +374,15 @@ pub fn sections(index: &Index, showing: &Showing, now: u64) -> Vec<Section> {
 
     let mut sections = vec![];
     if !spaces.is_empty() {
-        spaces.sort_by_key(|(space, _)| *space);
-        let rows = spaces.into_iter().map(|(_, row)| row).collect();
-        let section = Section::new(Group::Spaces, rows);
+        in_order(&mut spaces, &index.threads_in(OrderedSection::Spaces));
+        let section = Section::new(Group::Spaces, spaces);
         sections.push(match showing.folded_groups.contains(&Group::Spaces) {
             true => section.folded(selected),
             false => section,
         });
     }
     if !pinned.is_empty() {
+        in_order(&mut pinned, &index.threads_in(OrderedSection::Pinned));
         let section = Section::new(Group::Pinned, pinned);
         sections.push(match showing.folded_groups.contains(&Group::Pinned) {
             true => section.folded(selected),
@@ -389,6 +404,11 @@ pub fn sections(index: &Index, showing: &Showing, now: u64) -> Vec<Section> {
         });
     }
     sections
+}
+
+fn in_order(rows: &mut [Row], threads: &[ThreadId]) {
+    let places: BTreeMap<_, usize> = threads.iter().copied().zip(0..).collect();
+    rows.sort_by_key(|row| places.get(&row.thread));
 }
 
 fn is_family_older(
@@ -426,23 +446,57 @@ fn is_family_older(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
+pub enum Direction {
     Up,
     Down,
 }
 
-pub fn next(sections: &[Section], open: Option<ThreadId>, way: Way) -> Option<ThreadId> {
+pub fn next(
+    sections: &[Section],
+    open: Option<ThreadId>,
+    direction: Direction,
+) -> Option<ThreadId> {
     let rows: Vec<_> = sections.iter().flat_map(|section| &section.rows).collect();
     let here = rows.iter().position(|row| open == Some(row.thread));
     let (above, below) = match here {
         Some(here) => (&rows[..here], &rows[here + 1..]),
         None => (&rows[..0], &rows[..0]),
     };
-    let found = match way {
-        Way::Up => above.last().or_else(|| rows.last()),
-        Way::Down => below.first().or_else(|| rows.first()),
+    let found = match direction {
+        Direction::Up => above.last().or_else(|| rows.last()),
+        Direction::Down => below.first().or_else(|| rows.first()),
     };
     found.map(|row| row.thread)
+}
+
+pub fn rows_in(index: &Index, showing: &Showing, section: OrderedSection) -> Vec<ThreadId> {
+    let mut threads = index.threads_in(section);
+    threads.retain(|id| top_of(index, showing, *id) == Some(*id));
+    threads
+}
+
+pub(crate) fn move_by_one(
+    index: &Index,
+    showing: &Showing,
+    thread: ThreadId,
+    direction: Direction,
+) -> Option<ReorderThread> {
+    index.thread_order.as_ref()?;
+    let section = OrderedSection::of(index.threads.get(&thread)?)?;
+    let rows = rows_in(index, showing, section);
+    let at = rows.iter().position(|id| *id == thread)?;
+    let before = match direction {
+        Direction::Up => Some(rows[at.checked_sub(1)?]),
+        Direction::Down => {
+            rows.get(at + 1)?;
+            rows.get(at + 2).copied()
+        }
+    };
+    Some(ReorderThread {
+        thread,
+        before,
+        pin: false,
+    })
 }
 
 fn families(index: &Index, showing: &Showing) -> BTreeMap<ThreadId, Vec<ThreadId>> {
@@ -843,7 +897,7 @@ pub(crate) mod tests {
     use crate::space_icon::tests::space;
     use meh_link::{
         api::{
-            Line, News, SpaceSummary, WorkerInfo,
+            Line, News, SpaceSummary, ThreadOrder, WorkerInfo,
             permissions::{PermissionRequest, PermissionState},
         },
         shared::{ChatRoom, Project},
@@ -1171,7 +1225,7 @@ pub(crate) mod tests {
         its.status.is_away = true;
         let list = sections(&bench.index, &Showing::default(), u64::MAX / 2);
         assert_eq!(lines(&list), ["spaces", "  Home offline"]);
-        assert_eq!(next(&list, None, Way::Down), Some(thread));
+        assert_eq!(next(&list, None, Direction::Down), Some(thread));
     }
 
     #[test]
@@ -1320,17 +1374,17 @@ pub(crate) mod tests {
             ..Showing::default()
         };
         let sections = sections(&bench.index, &showing, 0);
-        let top = |open, way| next(&sections, open, way).unwrap();
-        assert_eq!(top(Some(first), Way::Down), middle);
-        assert_eq!(top(Some(middle), Way::Down), last);
-        assert_eq!(top(Some(last), Way::Up), middle);
-        assert_eq!(top(Some(last), Way::Down), pinned);
-        assert_eq!(top(Some(pinned), Way::Up), last);
+        let top = |open, direction| next(&sections, open, direction).unwrap();
+        assert_eq!(top(Some(first), Direction::Down), middle);
+        assert_eq!(top(Some(middle), Direction::Down), last);
+        assert_eq!(top(Some(last), Direction::Up), middle);
+        assert_eq!(top(Some(last), Direction::Down), pinned);
+        assert_eq!(top(Some(pinned), Direction::Up), last);
         for not_listed in [None, Some(away)] {
-            assert_eq!(top(not_listed, Way::Down), pinned);
-            assert_eq!(top(not_listed, Way::Up), last);
+            assert_eq!(top(not_listed, Direction::Down), pinned);
+            assert_eq!(top(not_listed, Direction::Up), last);
         }
-        assert_eq!(next(&[], Some(first), Way::Down), None);
+        assert_eq!(next(&[], Some(first), Direction::Down), None);
     }
 
     #[test]
@@ -1746,6 +1800,79 @@ pub(crate) mod tests {
                 "pinned", "  Build", "  Notes", "  Hunt", "recent", "  Other",
             ]
         );
+    }
+
+    #[test]
+    fn pinned_threads_and_spaces_are_in_the_order_someone_chose() {
+        let mut bench = Bench::new();
+        let hunt = bench.thread("Hunt", |s| s.pinned = true);
+        let notes = bench.thread("Notes", |s| s.pinned = true);
+        bench.thread("Other", |_| {});
+        let (_, launch) = bench.space("Launch");
+        let (_, home) = bench.space("Home");
+        let shown = |bench: &Bench| lines(&sections(&bench.index, &Showing::default(), 0));
+        let usual = [
+            "spaces", "  Launch", "  Home", "pinned", "  Notes", "  Hunt", "recent", "  Other",
+        ];
+        assert_eq!(shown(&bench), usual);
+        let order = ThreadOrder::default();
+        bench.index.apply(News::ThreadOrder { order });
+        assert_eq!(shown(&bench), usual);
+        let order = ThreadOrder {
+            pinned: vec![hunt, notes],
+            spaces: vec![home, launch],
+        };
+        bench.index.apply(News::ThreadOrder { order });
+        bench.thread("New", |s| s.pinned = true);
+        bench.space("Newer");
+        assert_eq!(
+            shown(&bench),
+            [
+                "spaces", "  Home", "  Launch", "  Newer", "pinned", "  New", "  Hunt", "  Notes",
+                "recent", "  Other",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_row_moves_past_the_next_one_shown_until_its_at_the_end() {
+        let mut bench = Bench::new();
+        let order = ThreadOrder::default();
+        let (_, launch) = bench.space("Launch");
+        let (_, home) = bench.space("Home");
+        let last = bench.thread("Last", |s| s.pinned = true);
+        let hidden = bench.thread("Archived", |s| {
+            (s.pinned, s.archived) = (true, Some(Archived::ByHand));
+        });
+        let middle = bench.thread("Middle", |s| s.pinned = true);
+        let first = bench.thread("First", |s| s.pinned = true);
+        let below = bench.thread("Below", |s| {
+            (s.pinned, s.parent) = (true, Some(first));
+        });
+        let recent = bench.thread("Recent", |_| {});
+        let moves = |bench: &Bench, thread| {
+            let showing = Showing {
+                folded_groups: [Group::Pinned, Group::Spaces].into(),
+                ..Showing::default()
+            };
+            [Direction::Up, Direction::Down].map(|direction| {
+                let asked = move_by_one(&bench.index, &showing, thread, direction)?;
+                assert_eq!(asked.thread, thread);
+                Some(asked.before)
+            })
+        };
+        assert_eq!(moves(&bench, middle), [None; 2], "an older gateway can't");
+        bench.index.apply(News::ThreadOrder { order });
+        assert_eq!(moves(&bench, first), [None, Some(Some(last))]);
+        assert_eq!(moves(&bench, middle), [Some(Some(first)), Some(None)]);
+        assert_eq!(moves(&bench, last), [Some(Some(middle)), None]);
+        assert_eq!(moves(&bench, launch), [None, Some(None)]);
+        assert_eq!(moves(&bench, home), [Some(Some(launch)), None]);
+        for elsewhere in [hidden, below, recent] {
+            assert_eq!(moves(&bench, elsewhere), [None; 2]);
+        }
+        let pinned = rows_in(&bench.index, &Showing::default(), OrderedSection::Pinned);
+        assert_eq!(pinned, [first, middle, last]);
     }
 
     #[test]

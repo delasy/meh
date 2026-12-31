@@ -10,6 +10,7 @@ use crate::{
     shared::{
         access::Caller,
         api::{isnt_expired, may_go_on, tells, where_it_runs},
+        thread_order,
     },
 };
 use meh_daemon_common::thread_validation::{ThreadValidationError, validate_goal};
@@ -17,7 +18,9 @@ use meh_link::{
     api::{
         ThreadCommand, agents,
         background_jobs::JobKind,
-        gateway_rpc, thread_rpc,
+        gateway_rpc,
+        thread_order::ReorderThread,
+        thread_rpc,
         threads::{
             AsksAThread as _, CancelWait, ChooseModel, ClearGoal, DismissQuestion, DontResume,
             EditGoal, KeepNote, MarkUnread, PinThread, RenameThread, ResumeGoal, SuggestTitle,
@@ -53,6 +56,46 @@ pub async fn pin_thread(gateway: Gateway, caller: Caller, asked: PinThread) -> R
         })?;
     }
     Ok(())
+}
+
+pub async fn reorder_thread(gateway: Gateway, caller: Caller, asked: ReorderThread) -> Result<()> {
+    let thread = asked.thread;
+    gateway.with(|core| {
+        let view = core.view();
+        let index = view.index();
+        if index.section_of(thread).is_none() {
+            where_it_runs(&view, thread)?;
+        }
+        let order = asked.order_after(index).map_err(RpcError::from)?;
+        let is_new_pin = asked.is_pinned_by(index);
+        let listed = index.threads.get(&thread);
+        let pinned_on = listed.map(|its| its.worker).filter(|_| is_new_pin);
+        let mut spaces = index.spaces.values();
+        let space = spaces.find(|its| its.thread_id == thread);
+        let title = listed.map(|its| &its.summary.title);
+        let title = title.or(space.map(|its| &its.name));
+        let title = title.cloned().unwrap_or_default();
+        let turned = core.act(&caller, Keep::ForSure, |step| {
+            thread_order::set_order(step, order)?;
+            let turned = match is_new_pin {
+                true => {
+                    let to = ThreadCommand::Pin { pinned: true };
+                    let at_ms = step.now_ms();
+                    threads::changes(step, thread, Changed { to, at_ms })?
+                }
+                false => None,
+            };
+            threads_changed(step, turned.as_slice())?;
+            let did = if is_new_pin { "pinned" } else { "reordered" };
+            step.log(format!("{did} thread {thread} \"{title}\""));
+            Ok(turned)
+        })?;
+        worker_reports::have_changed(core, turned.as_slice());
+        if let Some(device) = pinned_on {
+            changes_there(&mut core.view(), device);
+        }
+        super::reparent::promote_automation_if_needed(core, caller.device(), thread, true)
+    })
 }
 
 pub async fn rename_thread(gateway: Gateway, caller: Caller, asked: RenameThread) -> Result<()> {

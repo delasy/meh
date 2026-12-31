@@ -257,6 +257,7 @@ impl Gateway {
             held_messages: store.read(components::threads::held_messages)?,
             held_answers: store.read(components::threads::held_answers)?,
             starting: store.read(components::threads::kept_starting)?,
+            thread_order: Some(store.read(shared::thread_order::load)?),
             spaces,
             artifacts,
             workers: known.workers,
