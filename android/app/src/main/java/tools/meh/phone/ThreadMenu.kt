@@ -73,9 +73,11 @@ class Acts(private val gateway: Gateway) {
 @Composable
 fun ThreadMenu(gateway: Gateway, acts: Acts, thread: String, expanded: Boolean, dismiss: () -> Unit) {
     val info = gateway.info(thread) ?: return
-    Menu(expanded, dismiss, 220.dp) {
-        val pr = info.obj("pr")
-        val pulls = pr?.rows("each").orEmpty()
+    val pr = info.obj("pr")
+    val pulls = pr?.rows("each").orEmpty()
+    val isEmpty = expanded && pulls.size < 2 && acts.on(thread, info).isEmpty()
+    if (isEmpty) SideEffect(dismiss)
+    Menu(expanded && !isEmpty, dismiss, 220.dp) {
         var showsPulls by remember(thread, expanded) { mutableStateOf(false) }
         if (pr != null && pulls.size > 1) {
             if (!showsPulls) {
