@@ -11,7 +11,7 @@ use axum::http::HeaderMap;
 use futures_core::Stream as _;
 use meh_link::{
     api::{
-        Listed, SpaceSummary, Why,
+        Listed, SpaceSummary, ThreadOrder, Why,
         devices::BEFORE_CLIENTS_SAID,
         extensions::{GetExtensionPackage, GetOfferedExtensions},
         settings::Change,
@@ -373,6 +373,11 @@ fn an_older_app_hears_of_nothing_in_a_space() {
     index.spaces.insert(space, its.clone());
     index.state.spaces = spaces::refs(&index.spaces);
     index.threads.insert(child, below.clone());
+    let order = ThreadOrder {
+        pinned: vec![child],
+        spaces: vec![thread],
+    };
+    index.thread_order = Some(order.clone());
     let all = News::All {
         index: Box::new(index),
     };
@@ -381,6 +386,13 @@ fn an_older_app_hears_of_nothing_in_a_space() {
     };
     assert!(index.spaces.is_empty() && index.state.spaces.is_empty());
     assert!(index.threads.contains_key(&child));
+    let without = ThreadOrder {
+        spaces: vec![],
+        ..order.clone()
+    };
+    assert_eq!(index.thread_order.as_ref(), Some(&without));
+    let news = hidden.shown(News::ThreadOrder { order });
+    assert_eq!(news, Some(News::ThreadOrder { order: without }));
 
     let listed = |thread, listed: &Listed| News::Thread {
         thread,

@@ -10,9 +10,11 @@ use crate::{
         Tx,
         stored_values::{ValueKind, load_all, set},
     },
-    shared::access::is_in,
+    shared::{access::is_in, thread_order},
 };
-use meh_link::api::{Index, Listed, ListedAutomation, News, PanelItem, There, WorkerInfo};
+use meh_link::api::{
+    Index, Listed, ListedAutomation, News, OrderedSection, PanelItem, There, WorkerInfo,
+};
 use meh_proto::{
     event::PullRequest,
     id::{DeviceId, ThreadId},
@@ -143,9 +145,10 @@ pub fn whats_new(view: &View, thread: ThreadId, listed: Listed) -> Option<Said> 
 
 pub(super) fn put(step: &mut Step, thread: ThreadId, listed: Listed) -> Result<()> {
     store::put(step.tx(), thread, &listed)?;
+    let section = OrderedSection::of(&listed);
     let listed = Box::new(listed);
     step.show(News::Thread { thread, listed });
-    Ok(())
+    thread_order::update_section(step, thread, section)
 }
 
 pub fn is_listed(step: &mut Step, said: &Said) -> Result<()> {
@@ -224,6 +227,7 @@ pub fn join(index: &mut Index) {
         listed.permission = None;
         *listed = listed.clone().on(*thread, workers.get(&listed.worker));
     }
+    index.rebuild_thread_order();
 }
 
 pub fn is_read(step: &mut Step, thread: ThreadId, upto: u64) -> Result<()> {
@@ -292,7 +296,7 @@ pub fn forget(step: &mut Step, thread: ThreadId) -> Result<()> {
         state.listing.automations.remove(&thread);
     });
     step.show(News::ThreadGone { thread });
-    Ok(())
+    thread_order::forget_thread(step, thread)
 }
 
 pub fn set_automation(

@@ -10,6 +10,7 @@ mod folders;
 mod habitats;
 mod in_another_project;
 mod panel_updates;
+mod reordering;
 mod starting_later;
 mod state_machine;
 mod turned_off;

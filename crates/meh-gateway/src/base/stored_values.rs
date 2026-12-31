@@ -75,6 +75,7 @@ kinds! {
     Starting "starting" Delete,
     StillOpen "still_open_connector" Delete,
     StillOpenAccount "still_open_account" Delete,
+    ThreadOrder "thread_order" Keep,
     WaitingCommand "waiting_command" Delete,
     Wanted "wanted" Delete,
     Todos "wanted_sign_ins" Delete,

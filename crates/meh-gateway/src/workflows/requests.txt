@@ -219,6 +219,7 @@ PUT    /v2/threads/{thread}/pinned      operate  PinThread
 DELETE /v2/threads/{thread}/questions/{question} operate  DismissQuestion
 POST   /v2/threads/{thread}/questions/{question}/answer operate  AnswerQuestion 1 MB
 POST   /v2/threads/{thread}/read        operate  ReadThread
+POST   /v2/threads/{thread}/reorder     operate  ReorderThread
 POST   /v2/threads/{thread}/resource    operate  OpenResource
 POST   /v2/threads/{thread}/restore     operate  RestoreThread
 GET    /v2/threads/{thread}/screens     read     ListScreens

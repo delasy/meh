@@ -110,10 +110,12 @@ pub fn fill(path: &Path, those: &[Those]) {
         let to = json!({"to": "profile", "profile": its.profile, "on": its.device});
         json!([to, {"since_ms": 1, "rang": true, "put_off_ms": null}])
     });
+    let pinned = those.iter().map(|its| json!(its.thread));
     let last_here = json!({"thread": those[0].thread, "device": those[0].device, "at_ms": 1});
     for (kind, id, value) in [
         (ValueKind::LastHere, "last", last_here),
         (ValueKind::PanelsOpened, "panels", json!(["terminal"])),
+        (ValueKind::ThreadOrder, "pinned", pinned.collect()),
         (ValueKind::Notifications, "seen", json!(1)),
         (ValueKind::Notifications, "cleared", json!(1)),
         (ValueKind::Todos, "all", wanted.collect()),
@@ -284,7 +286,9 @@ fn connectors(db: &Connection, its: &Those) {
 }
 
 fn threads(db: &Connection, its: &Those) {
-    let listed = Listed::new(its.device, its.project, summary(its.profile));
+    let mut summary = summary(its.profile);
+    summary.pinned = true;
+    let listed = Listed::new(its.device, its.project, summary);
     add(db, "threads", json!({"id": its.thread, "listed": listed}));
     let trail = json!({"seq": 5, "answer": "It works now."});
     add(db, "trails", json!({"thread": its.thread, "trail": trail}));
