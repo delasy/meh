@@ -35,8 +35,8 @@ use meh_client::{
 };
 use meh_link::{
     api::{
-        Endpoint, ErrorCode, Index, Listed, News, PutAway, StartThread, ThreadNews, Threads,
-        TurnPage, Why,
+        Endpoint, ErrorCode, Index, Listed, News, OrderedSection, PutAway, StartThread, ThreadNews,
+        ThreadOrder, Threads, TurnPage, Why,
         activity::GetActivity,
         artifacts::PinArtifact,
         connectors::{FinishSignIn, SignInStarted, StartSignIn},
@@ -65,6 +65,7 @@ use meh_link::{
         skill_sources::{ReadSkill, SetSkills},
         skills::{GetChatSkills, GetProjectSkills, GetThreadSkills},
         terminals::TerminalNews,
+        thread_order::ReorderThread,
         threads::{
             ActOnSuggestion, AnswerQuestion, ArchiveThread, AsksAThread as _, BeginEdit,
             CancelWait, ChooseModel, ClearGoal, CountExpiring, DeleteThread, DeleteThreads,
@@ -274,6 +275,23 @@ impl World {
         self.index.notifications.unread.remove(&thread);
         self.broadcast_thread(thread, ThreadNews::Gone);
         self.broadcast(Told::News(News::ThreadGone { thread }));
+        if !self.index.has_space_with(thread) {
+            self.update_section(thread, None);
+        }
+    }
+
+    fn update_section(&mut self, thread: ThreadId, now_in: Option<OrderedSection>) {
+        let mut order = self.index.thread_order.clone().unwrap_or_default();
+        order.update_section(thread, now_in);
+        self.set_order(order);
+    }
+
+    fn set_order(&mut self, order: ThreadOrder) {
+        if self.index.thread_order.as_ref() != Some(&order) {
+            let news = News::ThreadOrder { order };
+            self.index.apply(news.clone());
+            self.broadcast(Told::News(news));
+        }
     }
 
     fn broadcast_thread(&mut self, thread: ThreadId, news: ThreadNews) {
@@ -448,6 +466,7 @@ impl Mock {
             (event, log.listed_after(before))
         };
         listed.asks_permission(world.index.open_permission(thread));
+        let section = OrderedSection::of(&listed);
         world.index.threads.insert(thread, listed.clone());
         world.broadcast_thread(
             thread,
@@ -459,6 +478,7 @@ impl Mock {
             thread,
             listed: Box::new(listed),
         }));
+        world.update_section(thread, section);
         Some(event)
     }
 
@@ -728,6 +748,21 @@ impl Mock {
                         pinned: asked.pinned,
                     },
                 );
+                reply(&())
+            }
+            ReorderThread::NAME => {
+                let asked: ReorderThread = parse(body)?;
+                let is_new_pin = asked.is_pinned_by(&world.index);
+                let order = asked.order_after(&world.index);
+                world.set_order(order.map_err(|why| ClientError::Refused {
+                    code: ErrorCode::Refused,
+                    message: why.to_owned(),
+                })?);
+                if is_new_pin {
+                    automations::promote_if_unpromoted(&mut world, asked.thread);
+                    drop(world);
+                    self.append_event(asked.thread, EventKind::Pinned { pinned: true });
+                }
                 reply(&())
             }
             RenameThread::NAME => {

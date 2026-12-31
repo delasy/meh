@@ -1,6 +1,7 @@
 use super::*;
 use meh_link::api::{
     settings,
+    thread_order::ReorderThread,
     threads::{ArchiveThread, ChooseModel, PinThread, ReadThread, RenameThread, StopThread},
     views::NoteOpened,
 };
@@ -192,6 +193,45 @@ fn panels_opened_offline_are_told_in_order_later_also_after_a_quit() {
         let (number, change) = queue.sends_one();
         assert_eq!(change, opens(panel));
         queue.went(number, Ok(()));
+    }
+}
+
+#[test]
+fn a_move_waits_for_earlier_ones_and_for_what_changes_either_thread() {
+    let home = meh_testing::TestDir::new();
+    let moves = |moved: u64, before: Option<u64>| {
+        let (thread, before, pin) = (thread(moved), before.map(thread), moved == 2);
+        Change::ReorderThread(ReorderThread {
+            thread,
+            before,
+            pin,
+        })
+    };
+    let mut queue = Queue::open(file(&home));
+    let all = [
+        pin(1),
+        moves(3, Some(1)),
+        rename(3, "Mine"),
+        moves(2, None),
+        rename(4, "Other"),
+    ];
+    all.into_iter().for_each(|it| queue.add(waiting(it)));
+    assert_eq!(queue.next(false, false, |_, _| false), []);
+    drop(queue);
+    let mut queue = Queue::open(file(&home));
+    let threads: BTreeSet<_> = queue.threads().collect();
+    assert_eq!(threads, [1, 2, 3, 4].map(thread).into());
+    for going in [
+        vec![pin(1), rename(4, "Other")],
+        vec![moves(3, Some(1))],
+        vec![rename(3, "Mine"), moves(2, None)],
+    ] {
+        let sent = queue.sends();
+        let changes: Vec<_> = sent.iter().map(|(_, change)| change.clone()).collect();
+        assert_eq!(changes, going);
+        for (number, _) in sent {
+            queue.went(number, Ok(()));
+        }
     }
 }
 

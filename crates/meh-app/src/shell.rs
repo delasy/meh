@@ -56,7 +56,7 @@ use meh_client::{
     device_alerts::how_to_resume,
     empty_states::{Moment, say},
     link::{Asked, Link},
-    sidebar::{self, Page, Showing, Way},
+    sidebar::{self, Direction, Page, Showing},
     skills, spaces, stale_prompts,
     tabs::{Key, local_port, root_of},
     thread_commands::ToThread,
@@ -1614,13 +1614,13 @@ impl Shell {
         }
     }
 
-    fn next_thread(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
+    fn next_thread(&mut self, direction: Direction, window: &mut Window, cx: &mut Context<Self>) {
         let sections = self.listed(cx);
         let open = self
             .at
             .thread()
             .and_then(|id| sidebar::top_of(&self.hub.read(cx).index, &self.showing, id));
-        let next = sidebar::next(&sections, open, way);
+        let next = sidebar::next(&sections, open, direction);
         self.open_listed(next, window, cx);
     }
 
@@ -3086,16 +3086,16 @@ impl Render for Shell {
                 cx.listener(|shell, _: &NextWaiting, window, cx| shell.next_waiting(window, cx)),
             )
             .on_action(cx.listener(|shell, _: &NextThread, window, cx| {
-                shell.next_thread(Way::Down, window, cx)
+                shell.next_thread(Direction::Down, window, cx)
             }))
             .on_action(cx.listener(|shell, _: &PreviousThread, window, cx| {
-                shell.next_thread(Way::Up, window, cx)
+                shell.next_thread(Direction::Up, window, cx)
             }))
             .on_action(cx.listener(|shell, _: &ThreadAbove, window, cx| {
-                shell.next_thread(Way::Up, window, cx)
+                shell.next_thread(Direction::Up, window, cx)
             }))
             .on_action(cx.listener(|shell, _: &ThreadBelow, window, cx| {
-                shell.next_thread(Way::Down, window, cx)
+                shell.next_thread(Direction::Down, window, cx)
             }))
             .on_action(
                 cx.listener(|shell, _: &PreviousTab, window, cx| shell.step_tab(false, window, cx)),

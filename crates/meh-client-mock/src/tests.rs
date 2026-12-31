@@ -81,6 +81,118 @@ async fn every_scenario_builds_and_streams_its_initial_state() {
 }
 
 #[tokio::test]
+async fn threads_dropped_on_pinned_get_their_places_and_lose_them_once_unpinned() {
+    let mock = Mock::new(Scenario::Typical, Pacing::Instant);
+    let link = mock.link(Handle::current());
+    let mut following = link.follow();
+    let (mut board, mut happened) = ClientState::new(Stores::memory());
+    board.connects(link.clone());
+    let Told::News(initial) = soon(following.news.recv()).await.unwrap() else {
+        panic!("expected online news");
+    };
+    board.hears(initial);
+    assert!(board.can_reorder_threads());
+    let threads = board.index.threads.iter();
+    let free = threads.filter(|(_, listed)| OrderedSection::of(listed).is_none());
+    let [one, two] = free.map(|(id, _)| *id).take(2).collect::<Vec<_>>()[..] else {
+        panic!("typical has two threads that aren't pinned");
+    };
+    board.reorder_thread(one, None);
+    board.reorder_thread(two, Some(one));
+    let shown = board.index.threads_in(OrderedSection::Pinned);
+    assert!(shown.ends_with(&[two, one]));
+    let mut there = async || {
+        board.happened(happened.recv().await.unwrap());
+        let index = mock.lock().index.clone();
+        let is_pinned = [one, two].map(|id| index.threads[&id].summary.pinned);
+        (index.thread_order.unwrap().pinned, is_pinned)
+    };
+    let is_moved = |its: &(Vec<ThreadId>, _)| *its == (shown.clone(), [true, true]);
+    meh_testing::until(&mut there, is_moved).await;
+
+    let (thread, pinned) = (one, false);
+    board.tell(PinThread { thread, pinned });
+    let mut there = async || {
+        board.happened(happened.recv().await.unwrap());
+        mock.lock().index.thread_order.clone().unwrap().pinned
+    };
+    let is_out = |order: &Vec<_>| order.last() == Some(&two) && !order.contains(&one);
+    meh_testing::until(&mut there, is_out).await;
+}
+
+#[tokio::test]
+async fn a_move_made_offline_doesnt_pin_what_another_app_unpinned_meanwhile() {
+    let mock = Mock::new(Scenario::Typical, Pacing::Instant);
+    let link = mock.link(Handle::current());
+    let (mut board, mut happened) = ClientState::new(Stores::memory());
+    board.connects(link.clone());
+    let index = Box::new(link.index().await.unwrap());
+    board.hears(News::All { index });
+    let threads = board.index.threads.iter();
+    let free = threads.filter(|(_, listed)| OrderedSection::of(listed).is_none());
+    let [one, two] = free.map(|(id, _)| *id).take(2).collect::<Vec<_>>()[..] else {
+        panic!("typical has two threads that aren't pinned");
+    };
+    for thread in [one, two] {
+        mock.append_event(thread, EventKind::Pinned { pinned: true });
+    }
+    let index = Box::new(link.index().await.unwrap());
+    board.hears(News::All { index });
+
+    mock.go_offline("disconnected");
+    board.is_cut_off();
+    board.reorder_thread(one, Some(two));
+    let pinned = |index: &Index| index.threads_in(OrderedSection::Pinned);
+    assert!(pinned(&board.index).ends_with(&[one, two]));
+    mock.append_event(one, EventKind::Pinned { pinned: false });
+    mock.go_online();
+    let index = Box::new(link.index().await.unwrap());
+    let there = pinned(&index);
+    assert!(!there.contains(&one));
+    board.hears(News::All { index });
+    let problem = loop {
+        let notices = board.happened(soon(happened.recv()).await.unwrap());
+        let mut problems = notices.into_iter().filter_map(|it| match it {
+            Notice::Problem(problem) => Some(problem),
+            _ => None,
+        });
+        if let Some(problem) = problems.next() {
+            break problem;
+        }
+    };
+    assert!(problem.why.contains("isn't pinned anymore"), "{problem:?}");
+    assert_eq!(pinned(&mock.lock().index), there);
+    assert_eq!(pinned(&board.index), there);
+}
+
+#[tokio::test]
+async fn a_space_that_hasnt_begun_is_moved_before_and_after_others() {
+    let mock = Mock::new(Scenario::Spaces, Pacing::Instant);
+    let link = mock.link(Handle::current());
+    let (mut board, mut happened) = ClientState::new(Stores::memory());
+    board.connects(link.clone());
+    let index = Box::new(link.index().await.unwrap());
+    let spaces = |index: &Index| index.threads_in(OrderedSection::Spaces);
+    let first = spaces(&index)[0];
+    let new = index.spaces.values().find(|its| !its.has_begun).unwrap();
+    let new = new.thread_id;
+    assert!(!index.threads.contains_key(&new));
+    board.hears(News::All { index });
+    for (thread, before) in [(new, first), (first, new)] {
+        board.reorder_thread(thread, Some(before));
+        let shown = spaces(&board.index);
+        assert_eq!(shown[..2], [thread, before]);
+        let there = async || {
+            let notices = board.happened(happened.recv().await.unwrap());
+            let is_refused = notices.iter().any(|it| matches!(it, Notice::Problem(_)));
+            assert!(!is_refused, "{thread}");
+            spaces(&mock.lock().index)
+        };
+        meh_testing::until(there, |there| *there == shown).await;
+    }
+}
+
+#[tokio::test]
 async fn board_drives_a_mock_gateway_for_pin_rename_start_and_answer() {
     let runtime = Handle::current();
     let mock = Mock::new(Scenario::Typical, Pacing::Instant);
