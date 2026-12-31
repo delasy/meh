@@ -302,7 +302,8 @@ impl Shell {
                 shell.delete_space(space, window, cx)
             })
         };
-        let mut lines: Vec<Line> = marks.into_iter().collect();
+        let mut lines = self.move_lines(thread, cx);
+        lines.extend(marks);
         lines.extend([
             view,
             rename,
