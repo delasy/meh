@@ -407,10 +407,32 @@ impl Actor {
         }
     }
 
+    fn move_by_one(&mut self, thread: ThreadId, direction: sidebar::Direction) {
+        let moved = self.board.move_by_one(&self.showing(), thread, direction);
+        if let Some(moved) = moved {
+            self.board.reorder_thread(thread, moved.before);
+        }
+    }
+
     pub(super) fn does(&mut self, thread: ThreadId, does: Does) {
         let told: ToThread = match does {
             Does::Read => {
                 self.board.read(thread);
+                return;
+            }
+            Does::Drop { group, before } => {
+                if let Some(group) = sidebar::Group::from_id(&group) {
+                    let showing = self.showing();
+                    self.board.drop_row(&showing, thread, group, before);
+                }
+                return;
+            }
+            Does::MoveUp => {
+                self.move_by_one(thread, sidebar::Direction::Up);
+                return;
+            }
+            Does::MoveDown => {
+                self.move_by_one(thread, sidebar::Direction::Down);
                 return;
             }
             Does::Unread => {

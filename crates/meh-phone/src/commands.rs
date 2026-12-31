@@ -814,8 +814,18 @@ impl Ask {
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Does {
     Stop,
-    Pin { pinned: bool },
-    Rename { title: String },
+    Pin {
+        pinned: bool,
+    },
+    Drop {
+        group: String,
+        before: Option<ThreadId>,
+    },
+    MoveUp,
+    MoveDown,
+    Rename {
+        title: String,
+    },
     Read,
     Unread,
     Archive,

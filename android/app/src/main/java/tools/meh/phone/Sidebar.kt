@@ -35,12 +35,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -77,6 +79,9 @@ fun Sidebar(
     val fieldGround = if (look.isDark) look.raise else look.ink
     val barHeight = TalkSize.besideOthers.height
     val requester = remember { FocusRequester() }
+    val view = LocalView.current
+    val reorder = remember(view) { ThreadReorderState(view) }
+    val canReorder = gateway.state.bool("can_reorder_threads")
 
     val visibleFoundWorking by remember(groups) {
         derivedStateOf {
@@ -169,6 +174,8 @@ fun Sidebar(
             ConnectionBox(gateway, device) { showsReachability = true }
             Spacer(Modifier.height(4.dp))
         }
+        SideEffect { reorder.shows(threadSections.flatMap(::dropPlaces), listState) }
+        FollowsReordering(reorder, listState)
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
@@ -181,10 +188,10 @@ fun Sidebar(
                     }
                 }
             },
-            modifier = Modifier.fillMaxWidth().weight(1f)
+            modifier = Modifier.fillMaxWidth().weight(1f).zIndex(1f)
         ) {
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().then(if (canReorder) Modifier.reordersThreads(reorder, gateway) else Modifier),
                 state = listState,
                 contentPadding = PaddingValues(bottom = Edge.icon)
             ) {
@@ -270,28 +277,32 @@ fun Sidebar(
                         }
                         item(key = "head:$sid") {
                             val folded = section.bool("folded")
-                            SectionToggle(section.str("name"), folded, section.obj("hides")) {
+                            val header = headerPosition(section)
+                            val takesDrops = Modifier.takesDrops(reorder, header, look)
+                            DisposableEffect(header.id) { onDispose { reorder.rows.remove(header.id) } }
+                            SectionToggle(section.str("name"), folded, section.obj("hides"), takesDrops) {
                                 if (group == "other") gateway.chooseOtherThreadsOpen(folded)
                                 else gateway.foldSection(group, !folded)
                             }
                         }
-                        items(section.rows("rows"), key = { it.str("id") }) { row ->
-                            val thread = row.str("thread")
+                        items(rowPositions(section), key = { it.id }) { position ->
+                            val (row, thread) = position.row to position.thread
                             val place = Place.Thread(thread)
                             val isRowOpen = selectedThread == thread
                             val spaceId = row.str("space_id")
                             val rowArtifacts = row.rows("artifacts")
                             val totalArtifacts = row.optInt("total_artifacts", rowArtifacts.size)
                             val hasArtifacts = group == "spaces" && totalArtifacts > 0
-                            val isExpanded = hasArtifacts && row.bool("artifacts_expanded")
+                            val isExpanded = position.isExpanded
+                            DisposableEffect(position.id) { onDispose { reorder.rows.remove(position.id) } }
                             Column(Modifier.fillMaxWidth()) {
                                 Row(
-                                    Modifier.fillMaxWidth(),
+                                    Modifier.fillMaxWidth().takesDrops(reorder, position, look),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(Modifier.weight(1f)) {
                                         ThreadRow(
-                                            gateway, acts, row, isRowOpen
+                                            gateway, acts, reorder, position, isRowOpen
                                         ) { go(place) }
                                     }
                                     if (hasArtifacts && spaceId.isNotEmpty()) {
@@ -304,9 +315,12 @@ fun Sidebar(
                                     }
                                 }
                                 if (isExpanded) {
+                                    val artifacts = artifactsPosition(position)
+                                    DisposableEffect(artifacts.id) { onDispose { reorder.rows.remove(artifacts.id) } }
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
+                                            .takesDrops(reorder, artifacts, look)
                                             .padding(start = 17.dp, top = 2.dp, bottom = 2.dp)
                                             .drawBehind {
                                                 drawLine(
@@ -437,6 +451,11 @@ fun Sidebar(
                     if (groups.isEmpty()) item(key = "no-matches") {
                         Text("No matches.", Modifier.padding(Edge.icon), style = Type.threadTitle, color = look.quiet)
                     }
+                }
+            }
+            reorder.dragged?.let { dragged ->
+                Box(Modifier.floatsAboveFinger(reorder).clearAndSetSemantics {}) {
+                    ThreadRowFace(dragged.row, active = true, isDragged = true)
                 }
             }
         }
@@ -642,17 +661,22 @@ private fun BellCircle(gateway: Gateway, active: Boolean, size: Dp, ground: Colo
     }
 }
 
-private fun Modifier.pick(active: Boolean, look: Look, corner: Dp = Rounded.card) = if (active) {
-    background(look.pick, RoundedCornerShape(corner)).semantics { selected = true }
-} else this
+private fun Modifier.pick(active: Boolean, look: Look, corner: Dp = Rounded.card, ground: Color = look.pick) =
+    if (active) background(ground, RoundedCornerShape(corner)).semantics { selected = true } else this
 
 @Composable
-private fun SectionToggle(name: String, folded: Boolean, hides: JSONObject?, action: () -> Unit) {
+private fun SectionToggle(
+    name: String,
+    folded: Boolean,
+    hides: JSONObject?,
+    modifier: Modifier,
+    action: () -> Unit
+) {
     val look = LocalLook.current
     val does = "${if (folded) "Expand" else "Collapse"} $name"
     val says = listOf(does, hides?.str("says").orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
     Row(
-        Modifier.fillMaxWidth().heightIn(min = Size.thread.grown)
+        modifier.fillMaxWidth().heightIn(min = Size.thread.grown)
             .press(action = action)
             .padding(horizontal = Edge.icon)
             .semantics { contentDescription = says },
@@ -676,10 +700,9 @@ private fun ProjectTile(
     icon: JSONObject?,
     state: String,
     working: Boolean,
-    active: Boolean
+    cutout: Color
 ) {
     val look = LocalLook.current
-    val cutout = if (active) look.pick else look.rail
     Box(Modifier.size(Size.projectTile)) {
         ProjectIconView(icon, Size.projectTile)
         if (state != "quiet") {
@@ -727,11 +750,49 @@ private fun ProjectTile(
 private fun ThreadRow(
     gateway: Gateway,
     acts: Acts,
-    row: JSONObject,
+    reorder: ThreadReorderState,
+    position: ThreadRowPosition,
     active: Boolean,
     choose: () -> Unit
 ) {
+    val row = position.row
+    val moves = row.rows("moves").map { move ->
+        CustomAccessibilityAction(move.str("name")) {
+            reorder.moveByOne(gateway, position.thread, move.str("do"))
+            true
+        }
+    }
+    Box(
+        Modifier.padding(top = Size.betweenThreads)
+            .graphicsLayer { alpha = if (reorder.dragged?.thread == position.thread) 0.45f else 1f }
+    ) {
+        ThreadRowFace(
+            row, active,
+            Modifier.combinedClickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClick = choose, onLongClick = { reorder.holds(position) }
+            ).clearAndSetSemantics {
+                contentDescription = row.str("aloud")
+                customActions = moves
+            }
+        )
+        ThreadMenu(gateway, acts, position.thread, reorder.openMenu == position.id) { reorder.openMenu = null }
+    }
+}
+
+@Composable
+private fun ThreadRowFace(
+    row: JSONObject,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    isDragged: Boolean = false
+) {
     val look = LocalLook.current
+    val ground = when {
+        isDragged -> look.raise3
+        active -> look.pick
+        else -> look.rail
+    }
     val bold = row.bool("for_you")
     val state = row.str("state")
     val asks = if (state == "needs_you") row.str("asks") else ""
@@ -739,60 +800,53 @@ private fun ThreadRow(
     val height = if (isTwoLine) Size.needsYouThread else Size.thread
     val detail = row.str("detail")
     val pr = row.obj("pr")
-    var menu by remember { mutableStateOf(false) }
 
-    Box(Modifier.padding(top = Size.betweenThreads)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = height.grown)
-                .pick(active, look, Rounded.control)
-                .combinedClickable(
-                    interactionSource = remember { MutableInteractionSource() }, indication = null,
-                    onClick = choose, onLongClick = { menu = true }
-                ).clearAndSetSemantics { contentDescription = row.str("aloud") }
-                .padding(horizontal = Edge.icon)
-                .padding(vertical = if (isTwoLine) 9.dp else 0.dp),
-            verticalAlignment = if (isTwoLine) Alignment.Top else Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(Modifier.padding(top = if (isTwoLine) 2.dp else 0.dp)) {
-                ProjectTile(row.obj("project_icon"), state, row.bool("working"), active)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        row.str("title"),
-                        Modifier.weight(1f),
-                        color = if (active || bold) look.text else look.thread,
-                        style = if (bold) Type.threadTitle.copy(fontWeight = FontWeight.SemiBold) else Type.threadTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (pr != null || detail.isNotEmpty()) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            pr?.let { PullRequestIcon(it) }
-                            Beside(detail, Modifier)
-                        }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = height.grown)
+            .pick(active, look, Rounded.control, ground)
+            .then(modifier)
+            .padding(horizontal = Edge.icon)
+            .padding(vertical = if (isTwoLine) 9.dp else 0.dp),
+        verticalAlignment = if (isTwoLine) Alignment.Top else Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(Modifier.padding(top = if (isTwoLine) 2.dp else 0.dp)) {
+            ProjectTile(row.obj("project_icon"), state, row.bool("working"), ground)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    row.str("title"),
+                    Modifier.weight(1f),
+                    color = if (active || bold) look.text else look.thread,
+                    style = if (bold) Type.threadTitle.copy(fontWeight = FontWeight.SemiBold) else Type.threadTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (pr != null || detail.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        pr?.let { PullRequestIcon(it) }
+                        Beside(detail, Modifier)
                     }
                 }
-                if (isTwoLine) {
-                    Text(
-                        asks,
-                        color = look.quiet,
-                        style = Type.besideTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            }
+            if (isTwoLine) {
+                Text(
+                    asks,
+                    color = look.quiet,
+                    style = Type.besideTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
-        ThreadMenu(gateway, acts, row.str("thread"), menu) { menu = false }
     }
 }
 

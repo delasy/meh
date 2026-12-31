@@ -55,6 +55,7 @@ struct Sidebar: View {
     @State private var found: [FoundGroup] = []
     @State private var showsReachability = false
     @State private var visibleFound: Set<String> = []
+    @State private var reorder = ThreadReorderState()
     @AppStorage("other_threads_open") private var otherThreadsOpen = false
     @AppStorage(FoldedSections.key) private var foldedSections = FoldedSections()
     @Environment(Gateway.self) private var gateway
@@ -215,6 +216,8 @@ struct Sidebar: View {
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.immediately)
             .refreshable { await gateway.refresh() }
+            .overlay(alignment: .top) { DraggedRow(reorder: reorder) }
+            .zIndex(1)
             bottomBar
         }
         .padding(gutter)
@@ -290,17 +293,25 @@ struct Sidebar: View {
     @ViewBuilder
     private func rows(of section: SidebarSection) -> some View {
         let selected = selectedThread
-        SectionToggle(section: section) { toggle(section) }
-        ForEach(section.rows) { row in
+        let toggles = { toggle(section) }
+        let header = SectionToggle(section: section, action: toggles)
+        if gateway.canReorderThreads {
+            header
+                .modifier(ThreadRowInteractions(position: section.header, reorder: reorder, choose: toggles))
+                .modifier(ThreadDropMarks(position: section.header, reorder: reorder))
+        } else {
+            header
+        }
+        ForEach(Array(section.rows.enumerated()), id: \.element.id) { at, row in
             let isRowOpen = selected == row.thread
             let rowArtifacts = row.artifacts ?? []
             let totalArtifacts = row.totalArtifacts ?? rowArtifacts.count
             let hasArtifacts = section.group == "spaces" && totalArtifacts > 0
             let isExpanded = hasArtifacts && (row.artifactsExpanded ?? false)
+            let position = section.position(at: at)
             HStack(spacing: 0) {
                 RowView(
-                    row: row,
-                    isOpen: isRowOpen
+                    row: row, position: position, isOpen: isRowOpen, reorder: reorder
                 ) {
                     go(.thread(row.thread))
                 }
@@ -317,6 +328,7 @@ struct Sidebar: View {
                     .accessibilityLabel("\(isExpanded ? "Collapse" : "Expand") \(row.title) artifacts")
                 }
             }
+            .modifier(ThreadDropMarks(position: position, reorder: reorder))
             if isExpanded {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(rowArtifacts) { art in
@@ -396,6 +408,7 @@ struct Sidebar: View {
                 }
                 .padding(.leading, 17)
                 .padding(.vertical, 2)
+                .modifier(ThreadDropArea(position: section.artifactsPosition(at: at), reorder: reorder))
             }
         }
     }
@@ -1007,10 +1020,8 @@ private struct ProjectTile: View {
     let icon: ProjectIconInfo?
     let state: RowState
     let working: Bool
-    let isOpen: Bool
+    let ground: Color
     @Environment(\.look) private var look
-
-    private var cutout: Color { isOpen ? look.pick : look.rail }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -1021,7 +1032,7 @@ private struct ProjectTile: View {
                 let offset: CGFloat = isRing ? 3.5 : 3
                 ZStack {
                     Circle()
-                        .fill(cutout)
+                        .fill(ground)
                         .frame(width: badgeSize, height: badgeSize)
                     if state == .working {
                         CornerSpinner(working: working, size: 9.5)
@@ -1048,9 +1059,59 @@ private struct ProjectTile: View {
 
 private struct RowView: View {
     let row: SidebarRow
+    let position: ThreadRowPosition
     let isOpen: Bool
+    let reorder: ThreadReorderState
+    let action: () -> Void
+    @Environment(Gateway.self) private var gateway
+    @Environment(Acts.self) private var acts
+
+    private var face: RowFace {
+        RowFace(row: row, isOpen: isOpen, action: action)
+    }
+
+    var body: some View {
+        if gateway.canReorderThreads {
+            face
+                .accessibilityActions {
+                    ForEach(row.moves, id: \.name) { move in
+                        Button(move.name) { acts.move(row.thread, move) }
+                    }
+                    ThreadActions(thread: row.thread)
+                }
+                .opacity(reorder.dragged?.thread == row.thread ? 0.45 : 1)
+                .padding(.top, Size.betweenThreads)
+                .modifier(ThreadRowInteractions(position: position, reorder: reorder, choose: action))
+        } else {
+            face
+                .contextMenu { ThreadMenu(thread: row.thread) }
+                .padding(.top, Size.betweenThreads)
+        }
+    }
+}
+
+private struct DraggedRow: View {
+    let reorder: ThreadReorderState
+
+    var body: some View {
+        if let row = reorder.dragged, let bottom = reorder.draggedBottom {
+            RowFace(row: row, isOpen: false, isDragged: true) {}
+                .frame(height: 0, alignment: .bottom)
+                .offset(y: bottom)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct RowFace: View {
+    let row: SidebarRow
+    let isOpen: Bool
+    var isDragged = false
     let action: () -> Void
     @Environment(\.look) private var look
+
+    private var ground: Color? { isDragged ? look.raise3 : isOpen ? look.pick : nil }
 
     private var asks: String? {
         guard row.state == .needsYou, let text = row.asks, !text.isEmpty else { return nil }
@@ -1067,14 +1128,14 @@ private struct RowView: View {
                     icon: row.projectIcon,
                     state: row.state,
                     working: row.working,
-                    isOpen: isOpen
+                    ground: ground ?? look.rail
                 )
                 .padding(.top, isTwoLine ? 2 : 0)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(row.title)
                             .font(.sans(Size.threadTitle, row.forYou ? .semibold : .regular))
-                            .foregroundStyle(isOpen || row.forYou ? look.text : look.thread)
+                            .foregroundStyle(ground != nil || row.forYou ? look.text : look.thread)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if row.pr != nil || !row.detail.isEmpty {
@@ -1098,16 +1159,14 @@ private struct RowView: View {
             .holdsText(height)
             .background {
                 RoundedRectangle(cornerRadius: Rounded.control)
-                    .fill(isOpen ? look.pick : .clear)
+                    .fill(ground ?? .clear)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contextMenu { ThreadMenu(thread: row.thread) }
         .accessibilityLabel(row.aloud)
         .accessibilityAddTraits(isOpen ? .isSelected : [])
         .named(row.title)
-        .padding(.top, Size.betweenThreads)
     }
 }
 

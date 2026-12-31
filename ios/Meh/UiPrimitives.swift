@@ -224,12 +224,14 @@ private struct InteractivePop: UIViewControllerRepresentable {
 }
 
 struct Press: ButtonStyle {
+    static let pressedOpacity = 0.7
+
     var whenOff = 1.0
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : whenOff)
+            .opacity(configuration.isPressed ? Self.pressedOpacity : isEnabled ? 1 : whenOff)
             .animation(Motion.quick, value: configuration.isPressed)
     }
 }
@@ -251,10 +253,14 @@ final class Drawings {
     }
 
     func inMenu(_ name: String) -> Image {
-        guard let its = brought[name] ?? UIImage(named: name) ?? UIImage(named: Icons.unknown) else { return image(name) }
+        menuImage(name).map { Image(uiImage: $0) } ?? image(name)
+    }
+
+    func menuImage(_ name: String) -> UIImage? {
+        guard let its = brought[name] ?? UIImage(named: name) ?? UIImage(named: Icons.unknown) else { return nil }
         let size = CGSize(width: Self.menuSize, height: Self.menuSize)
         let drawn = UIGraphicsImageRenderer(size: size).image { _ in its.draw(in: CGRect(origin: .zero, size: size)) }
-        return Image(uiImage: drawn.withRenderingMode(.alwaysTemplate))
+        return drawn.withRenderingMode(.alwaysTemplate)
     }
 
     func image(_ name: String) -> Image {

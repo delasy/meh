@@ -47,6 +47,25 @@ private struct ThreadChoices: View, Equatable {
     }
 }
 
+struct ThreadActions: View {
+    let thread: String
+    @Environment(Gateway.self) private var gateway
+    @Environment(Acts.self) private var acts
+
+    var body: some View {
+        if let info = gateway.threads[thread] {
+            if let pulls = info.pr, pulls.each.count > 1 {
+                ForEach(pulls.each, id: \.url) { one in
+                    Button("\(one.title), \(one.says)") { gateway.open(one) }
+                }
+            }
+            ForEach(acts.on(thread, Acts.About(info)).flatMap { $0 }) { one in
+                Button(one.name, action: one.act)
+            }
+        }
+    }
+}
+
 struct PullRequestChoices: View {
     let pr: PullRequests
     @Environment(Gateway.self) private var gateway
@@ -186,6 +205,21 @@ final class Acts {
         tell(thread, ["do": "pin", "pinned": pinned])
     }
 
+    func dropTargets(of thread: String) -> [DropTarget] {
+        let rows = gateway.sections.lazy.flatMap(\.rows)
+        return rows.first { $0.thread == thread }?.dropTargets ?? []
+    }
+
+    func drop(_ thread: String, at position: DropPosition) {
+        var command: [String: Any] = ["do": "drop", "group": position.group]
+        if let before = position.before { command["before"] = before }
+        tell(thread, command)
+    }
+
+    func move(_ thread: String, _ move: ThreadMove) {
+        tell(thread, ["do": move.do])
+    }
+
     func detach(_ thread: String) {
         tell(thread, ["do": "detach"])
     }
@@ -230,6 +264,35 @@ final class Acts {
 
     private func tell(_ thread: String, _ command: [String: Any]) {
         gateway.tell(["ask": "tell", "thread": thread, "command": command])
+    }
+}
+
+extension Acts {
+    func menu(on thread: String) -> UIMenu? {
+        guard let info = gateway.threads[thread] else { return nil }
+        let groups = on(thread, About(info)).map { group in
+            UIMenu(options: .displayInline, children: group.map { one in
+                action(one.name, icon: one.icon, act: one.act)
+            })
+        }
+        guard let pulls = info.pr, pulls.each.count > 1 else { return UIMenu(children: groups) }
+        let each = pulls.each.map { one in
+            action(one.title, subtitle: one.about, icon: one.icon, identifier: "\(one.title), \(one.says)") {
+                self.gateway.open(one)
+            }
+        }
+        let menu = UIMenu(title: pulls.says, image: Drawings.shared.menuImage(pulls.icon), children: each)
+        menu.accessibilityIdentifier = "Pull requests"
+        return UIMenu(children: [menu] + groups)
+    }
+
+    private func action(
+        _ title: String, subtitle: String? = nil, icon: String, identifier: String? = nil, act: @escaping () -> Void
+    ) -> UIAction {
+        let image = Drawings.shared.menuImage(icon)
+        let action = UIAction(title: title, subtitle: subtitle, image: image) { _ in act() }
+        action.accessibilityIdentifier = identifier ?? title
+        return action
     }
 }
 
